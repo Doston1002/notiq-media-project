@@ -1,0 +1,84 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile in Notiq-Kids",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["student", "teacher", "parent", "superadmin"] },
+        "avatar": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "updatedAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["id", "name", "role"]
+    },
+    "UserProgressDoc": {
+      "title": "UserProgressDoc",
+      "description": "Progress tracking and achievements for a child or student",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "stars": { "type": "number" },
+        "totalCompleted": { "type": "number" },
+        "streakDays": { "type": "number" },
+        "badges": { "type": "array" },
+        "unlockedBadges": { "type": "array" },
+        "exerciseStats": { "type": "object" },
+        "pronunciationStats": { "type": "object" },
+        "pronunciationRoadmapVersion": { "type": "number" },
+        "masteryBadges": { "type": "object" },
+        "masteryCongratsHistory": { "type": "object" },
+        "starPathHistory": { "type": "array" },
+        "activityHistory": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["userId"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Conversational turn with Gemini Logoped assistant",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["user", "model", "system"] },
+        "content": { "type": "string", "maxLength": 5000 },
+        "model": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["userId", "role", "content"]
+    },
+    "TranscriptionRecord": {
+      "title": "TranscriptionRecord",
+      "description": "Speech audio transcription record by gemini-3.5-transcribe",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "text": { "type": "string", "maxLength": 5000 },
+        "audioTitle": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["userId", "text"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "User profiles indexed by UID"
+    },
+    "/userProgress/{userId}": {
+      "schema": "UserProgressDoc",
+      "description": "Learning progress indexed by user ID"
+    },
+    "/chatHistory/{chatId}": {
+      "schema": "ChatMessage",
+      "description": "Multi-turn chat history messages"
+    },
+    "/transcriptions/{transcriptionId}": {
+      "schema": "TranscriptionRecord",
+      "description": "Audio transcription logs"
+    }
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "name": "notiq-kids-frontend",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Notiq-Kids standalone Next.js (App Router, TypeScript) SEO-optimized frontend (port 3000 -> NestJS backend port 4000)",
+  "scripts": {
+    "dev": "next dev -p 3000 -H 0.0.0.0",
+    "build": "next build",
+    "start": "next start -p 3000 -H 0.0.0.0",
+    "lint": "tsc --noEmit",
+    "clean": "rm -rf .next"
+  },
+  "dependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/canvas-confetti": "^1.9.0",
+    "@types/d3": "^7.4.3",
+    "canvas-confetti": "^1.9.4",
+    "d3": "^7.9.2",
+    "firebase": "^13.1.0",
+    "i18next": "^27.2.10",
+    "jspdf": "^4.2.1",
+    "lucide-react": "^0.546.0",
+    "motion": "^12.23.24",
+    "next": "^16.5.0",
+    "postcss": "^8.5.34",
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1",
+    "react-i18next": "^18.0.3",
+    "recharts": "^3.11.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "Remix Remix Remix Quvonch ",
+  "description": "Bolalar tabassumi uchun tayyorlandi.                                                                                       Boshlang\u0027ich sinf o\u0027quvchilari uchun nutq o\u0027stirish, logopedik diagnostika va interaktiv mashqlar platformasi.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
