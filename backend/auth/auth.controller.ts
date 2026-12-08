@@ -42,6 +42,7 @@ export class AuthController {
       email?: unknown;
       password?: unknown;
       phone?: unknown;
+      preferredLang?: unknown;
     },
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response
@@ -53,7 +54,7 @@ export class AuthController {
 
   @Post('login')
   async login(
-    @Body() body: { email?: unknown; password?: unknown },
+    @Body() body: { email?: unknown; password?: unknown; preferredLang?: unknown },
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response
   ) {
@@ -70,6 +71,7 @@ export class AuthController {
       email?: unknown;
       password?: unknown;
       phone?: unknown;
+      preferredLang?: unknown;
     },
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response
@@ -86,7 +88,7 @@ export class AuthController {
 
   @Post('email-code/verify')
   async verifyEmailLoginCode(
-    @Body() body: { email?: unknown; code?: unknown },
+    @Body() body: { email?: unknown; code?: unknown; preferredLang?: unknown },
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response
   ) {

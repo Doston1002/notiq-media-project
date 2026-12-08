@@ -7,6 +7,7 @@ import {
   Assignment,
   ChatChannel,
   ChatMessageRecord,
+  GroupChatMessageRecord,
   HomeworkSubmission,
   StudentActivityEvent,
   UserProgress,
@@ -68,6 +69,41 @@ export type RealtimeInboundEvent =
       online: boolean;
       timestamp: string;
       lastSeenAt?: string;
+    }
+  | {
+      type: 'group:created';
+      groupId: string;
+      groupName: string;
+      actorId: string;
+    }
+  | {
+      type: 'group:updated';
+      groupId: string;
+      name?: string;
+      description?: string;
+      avatarEmoji?: string;
+      avatarColor?: string;
+      grade?: string;
+      isArchived?: boolean;
+      onlyAdminsCanPost?: boolean;
+      inviteCodeRegenerated?: boolean;
+    }
+  | {
+      type: 'group:member_changed';
+      groupId: string;
+      action: 'added' | 'removed' | 'left' | 'joined';
+      affectedUserIds: string[];
+      message?: GroupChatMessageRecord;
+    }
+  | {
+      type: 'group:message';
+      groupId: string;
+      message: GroupChatMessageRecord;
+    }
+  | {
+      type: 'group:deleted';
+      groupId: string;
+      groupName?: string;
     }
   | {
       type: 'pong';

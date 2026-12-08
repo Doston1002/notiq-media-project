@@ -15,10 +15,13 @@ import {
 import crypto from 'crypto';
 import { DatabaseService } from '../database/database.service.ts';
 import {
+  BackendUserLanguage,
   BackendUserRole,
   PublicUserRecord,
   StoredUserRecord,
   getDefaultAvatarForRole,
+  normalizeBackendLanguage,
+  parseBackendLanguage,
   sanitizeUser,
 } from '../database/user.schema.ts';
 import { hashPassword, verifyPassword } from '../auth/password.util.ts';
@@ -39,6 +42,7 @@ export interface TeacherDirectoryRecord {
   name: string;
   email: string;
   avatar: string;
+  preferredLang: BackendUserLanguage;
   organization?: string;
   phone?: string;
 }
@@ -128,16 +132,32 @@ function validateOptionalPhone(rawInput: unknown): string {
 export class UsersService {
   constructor(@Inject(DatabaseService) private readonly db: DatabaseService) {}
 
-  async listActiveTeachers(): Promise<TeacherDirectoryRecord[]> {
+  async listActiveTeachers(actor: PublicUserRecord): Promise<TeacherDirectoryRecord[]> {
     const teachers = await this.db.findActiveTeachers();
-    return teachers.map((t) => ({
-      id: t.id,
-      name: t.name,
-      email: t.email,
-      avatar: t.avatar || '👩‍🏫',
-      organization: t.organization || undefined,
-      phone: t.phone || undefined,
-    }));
+
+    let allowedLang: BackendUserLanguage | null = null;
+    if (actor.role !== 'superadmin') {
+      const freshActor = await this.db.findById(actor.id);
+      allowedLang = normalizeBackendLanguage(
+        freshActor?.preferredLang ?? actor.preferredLang,
+        'uz'
+      );
+    }
+
+    return teachers
+      .filter((t) => {
+        if (!allowedLang) return true;
+        return normalizeBackendLanguage(t.preferredLang, 'uz') === allowedLang;
+      })
+      .map((t) => ({
+        id: t.id,
+        name: t.name,
+        email: t.email,
+        avatar: t.avatar || '👩‍🏫',
+        preferredLang: normalizeBackendLanguage(t.preferredLang, 'uz'),
+        organization: t.organization || undefined,
+        phone: t.phone || undefined,
+      }));
   }
 
   private async buildProfileResponse(record: StoredUserRecord): Promise<MyProfileResponse> {
@@ -534,6 +554,7 @@ export class UsersService {
       password?: unknown;
       phone?: unknown;
       organization?: unknown;
+      preferredLang?: unknown;
       linkedStudentId?: unknown;
       linkedParentId?: unknown;
       assignedTeacherId?: unknown;
@@ -595,6 +616,26 @@ export class UsersService {
       throw new ConflictException('Ushbu email manzili bilan foydalanuvchi allaqachon mavjud');
     }
 
+    const freshActorRecord = await this.db.findById(actor.id);
+    let targetPreferredLang: BackendUserLanguage;
+    if (actor.role === 'superadmin') {
+      if (
+        input?.preferredLang !== undefined &&
+        input?.preferredLang !== null &&
+        input?.preferredLang !== '' &&
+        !parseBackendLanguage(input.preferredLang)
+      ) {
+        throw new BadRequestException('Qo‘llab-quvvatlanadigan tilni tanlang (uz, ru, en, kaa)');
+      }
+      targetPreferredLang = normalizeBackendLanguage(input?.preferredLang, 'uz');
+    } else {
+      // Non-superadmin creators (teacher, parent) always pass their own bound speech language
+      targetPreferredLang = normalizeBackendLanguage(
+        freshActorRecord?.preferredLang ?? actor.preferredLang,
+        'uz'
+      );
+    }
+
     const parentIds: string[] = [];
     const childrenIds: string[] = [];
     let assignedTeacherId = '';
@@ -624,7 +665,7 @@ export class UsersService {
       }
 
       // Strict ownership check: teacher can add children only to parents they created/manage
-      const teacherDoc = await this.db.findById(actor.id);
+      const teacherDoc = freshActorRecord;
       const teacherStudentSet = new Set(teacherDoc?.assignedStudentIds || []);
       const parentBelongsToTeacher =
         parentDoc.createdBy === actor.id ||
@@ -642,7 +683,7 @@ export class UsersService {
       assignedTeacherId = actor.id;
     }
 
-    // 3) Parent creates Child (Student) -> choose SuperAdmin-created active Logoped/Ustoz
+    // 3) Parent creates Child (Student) -> choose SuperAdmin-created active Logoped/Ustoz in same language
     if (actor.role === 'parent' && targetRole === 'student') {
       parentIds.push(actor.id);
       if (rawAssignedTeacherId) {
@@ -656,10 +697,21 @@ export class UsersService {
             'Tanlangan Logoped / Ustoz faol emas yoki topilmadi'
           );
         }
+        const teacherLang = normalizeBackendLanguage(chosenTeacher.preferredLang, 'uz');
+        if (teacherLang !== targetPreferredLang) {
+          throw new BadRequestException(
+            'Tanlangan Logoped / Ustoz hisobingizdagi nutq tiliga mos emas'
+          );
+        }
         assignedTeacherId = chosenTeacher.id;
       } else if (actor.assignedTeacherId) {
         const fallbackTeacher = await this.db.findById(actor.assignedTeacherId);
-        if (fallbackTeacher && fallbackTeacher.role === 'teacher' && fallbackTeacher.status === 'active') {
+        if (
+          fallbackTeacher &&
+          fallbackTeacher.role === 'teacher' &&
+          fallbackTeacher.status === 'active' &&
+          normalizeBackendLanguage(fallbackTeacher.preferredLang, 'uz') === targetPreferredLang
+        ) {
           assignedTeacherId = fallbackTeacher.id;
         }
       }
@@ -676,6 +728,7 @@ export class UsersService {
       role: targetRole,
       avatar: getDefaultAvatarForRole(targetRole),
       status: 'active',
+      preferredLang: targetPreferredLang,
       phone: rawPhone,
       organization: rawOrg || actor.organization || '',
       createdAt: new Date().toISOString().slice(0, 10),
@@ -777,6 +830,58 @@ export class UsersService {
     return { deleted: true, id: cleanId };
   }
 
+  async updateUserLanguage(
+    targetId: string,
+    preferredLangInput: unknown
+  ): Promise<PublicUserRecord> {
+    const cleanId = String(targetId || '').trim();
+    if (!cleanId) {
+      throw new BadRequestException('Foydalanuvchi ID si ko‘rsatilmadi');
+    }
+
+    const parsedLang = parseBackendLanguage(preferredLangInput);
+    if (!parsedLang) {
+      throw new BadRequestException(
+        'Qo‘llab-quvvatlanadigan tilni tanlang (uz, ru, en, kaa)'
+      );
+    }
+
+    const existing = await this.db.findById(cleanId);
+    if (!existing) {
+      throw new NotFoundException('Foydalanuvchi topilmadi');
+    }
+
+    const currentLang = normalizeBackendLanguage(existing.preferredLang, 'uz');
+    if (currentLang === parsedLang && existing.preferredLang === parsedLang) {
+      return sanitizeUser(existing);
+    }
+
+    // Protect language consistency: a teacher cannot switch language while students of another language are still assigned
+    if (existing.role === 'teacher') {
+      const allUsers = await this.db.findAll();
+      const assignedSet = new Set(existing.assignedStudentIds || []);
+      const assignedStudents = allUsers.filter(
+        (u) =>
+          u.role === 'student' &&
+          (u.assignedTeacherId === existing.id || assignedSet.has(u.id))
+      );
+      const conflictingStudents = assignedStudents.filter(
+        (s) => normalizeBackendLanguage(s.preferredLang, 'uz') !== parsedLang
+      );
+      if (conflictingStudents.length > 0) {
+        throw new BadRequestException(
+          `Bu logopedga boshqa tildagi ${conflictingStudents.length} ta o‘quvchi biriktirilgan. Tilni o‘zgartirishdan oldin o‘quvchilarni ajrating.`
+        );
+      }
+    }
+
+    const updated = await this.db.updateById(cleanId, { preferredLang: parsedLang });
+    if (!updated) {
+      throw new NotFoundException('Foydalanuvchi topilmadi');
+    }
+    return sanitizeUser(updated);
+  }
+
   async linkStudentToTeacher(input: {
     studentId?: unknown;
     teacherId?: unknown;
@@ -788,30 +893,152 @@ export class UsersService {
       throw new BadRequestException('O‘quvchi va logoped tanlanishi shart');
     }
 
-    const student = await this.db.findById(studentId);
-    const teacher = await this.db.findById(teacherId);
+    const result = await this.linkStudentsToTeacher({
+      studentIds: [studentId],
+      teacherId,
+    });
 
-    if (!student || student.role !== 'student') {
-      throw new NotFoundException('O‘quvchi topilmadi');
+    return {
+      student: result.students[0],
+      teacher: result.teacher,
+    };
+  }
+
+  async linkStudentsToTeacher(input: {
+    studentIds?: unknown;
+    teacherId?: unknown;
+  }): Promise<{
+    students: PublicUserRecord[];
+    teacher: PublicUserRecord;
+    linkedCount: number;
+  }> {
+    const teacherId = typeof input?.teacherId === 'string' ? input.teacherId.trim() : '';
+    const rawStudentIds = Array.isArray(input?.studentIds) ? input.studentIds : [];
+    const cleanStudentIds = Array.from(
+      new Set(
+        rawStudentIds
+          .filter((item): item is string => typeof item === 'string')
+          .map((item) => item.trim())
+          .filter(Boolean)
+      )
+    );
+
+    if (!teacherId) {
+      throw new BadRequestException('Logoped / Ustoz tanlanishi shart');
     }
+    if (cleanStudentIds.length === 0) {
+      throw new BadRequestException('Kamida bitta o‘quvchini tanlang');
+    }
+    if (cleanStudentIds.length > 100) {
+      throw new BadRequestException('Bir vaqtda ko‘pi bilan 100 ta o‘quvchini biriktirish mumkin');
+    }
+
+    const teacher = await this.db.findById(teacherId);
     if (!teacher || teacher.role !== 'teacher') {
       throw new NotFoundException('Logoped / Ustoz topilmadi');
     }
+    if (teacher.status !== 'active') {
+      throw new BadRequestException('Faol bo‘lmagan logopedga o‘quvchi biriktirib bo‘lmaydi');
+    }
+
+    const teacherLang = normalizeBackendLanguage(teacher.preferredLang, 'uz');
+    const targetStudents: StoredUserRecord[] = [];
+    for (const sid of cleanStudentIds) {
+      const student = await this.db.findById(sid);
+      if (!student || student.role !== 'student') {
+        throw new NotFoundException('Tanlangan o‘quvchilardan biri topilmadi');
+      }
+      const studentLang = normalizeBackendLanguage(student.preferredLang, 'uz');
+      if (studentLang !== teacherLang) {
+        throw new BadRequestException(
+          `«${student.name}» ning nutq tili logoped tiliga mos emas`
+        );
+      }
+      targetStudents.push(student);
+    }
+
+    // Detach reassigned students from any previous teachers cleanly
+    const allUsers = await this.db.findAll();
+    const targetStudentIdSet = new Set(targetStudents.map((s) => s.id));
+    for (const other of allUsers) {
+      if (other.role !== 'teacher' || other.id === teacher.id) continue;
+      const existingList = Array.isArray(other.assignedStudentIds)
+        ? other.assignedStudentIds
+        : [];
+      const filtered = existingList.filter((sid) => !targetStudentIdSet.has(sid));
+      if (filtered.length !== existingList.length) {
+        await this.db.updateById(other.id, { assignedStudentIds: filtered });
+      }
+    }
 
     const updatedTeacherStudents = Array.from(
-      new Set([...(teacher.assignedStudentIds || []), student.id])
+      new Set([...(teacher.assignedStudentIds || []), ...targetStudents.map((s) => s.id)])
     );
-
     const updatedTeacher = await this.db.updateById(teacher.id, {
       assignedStudentIds: updatedTeacherStudents,
     });
+
+    const updatedStudents: PublicUserRecord[] = [];
+    for (const student of targetStudents) {
+      const updated = await this.db.updateById(student.id, {
+        assignedTeacherId: teacher.id,
+      });
+      updatedStudents.push(sanitizeUser(updated || student));
+    }
+
+    return {
+      students: updatedStudents,
+      teacher: sanitizeUser(updatedTeacher || teacher),
+      linkedCount: updatedStudents.length,
+    };
+  }
+
+  async unlinkStudentFromTeacher(input: {
+    studentId?: unknown;
+    teacherId?: unknown;
+  }): Promise<{ student: PublicUserRecord; teacher: PublicUserRecord | null }> {
+    const studentId = typeof input?.studentId === 'string' ? input.studentId.trim() : '';
+    const requestedTeacherId =
+      typeof input?.teacherId === 'string' ? input.teacherId.trim() : '';
+
+    if (!studentId) {
+      throw new BadRequestException('O‘quvchi ID si ko‘rsatilmadi');
+    }
+
+    const student = await this.db.findById(studentId);
+    if (!student || student.role !== 'student') {
+      throw new NotFoundException('O‘quvchi topilmadi');
+    }
+
+    const allUsers = await this.db.findAll();
+    let updatedTeacherRecord: StoredUserRecord | null = null;
+    for (const other of allUsers) {
+      if (other.role !== 'teacher') continue;
+      const existingList = Array.isArray(other.assignedStudentIds)
+        ? other.assignedStudentIds
+        : [];
+      if (existingList.includes(student.id)) {
+        const nextList = existingList.filter((sid) => sid !== student.id);
+        const savedTeacher = await this.db.updateById(other.id, {
+          assignedStudentIds: nextList,
+        });
+        if (
+          other.id === requestedTeacherId ||
+          other.id === student.assignedTeacherId ||
+          !updatedTeacherRecord
+        ) {
+          updatedTeacherRecord = savedTeacher || other;
+        }
+      }
+    }
+
     const updatedStudent = await this.db.updateById(student.id, {
-      assignedTeacherId: teacher.id,
+      assignedTeacherId: '',
     });
 
     return {
       student: sanitizeUser(updatedStudent || student),
-      teacher: sanitizeUser(updatedTeacher || teacher),
+      teacher: updatedTeacherRecord ? sanitizeUser(updatedTeacherRecord) : null,
     };
   }
 }

@@ -1000,8 +1000,8 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
             )}
 
-            {/* 4-Language Switcher (O'Z / РУ / EN / ҚҚ) */}
-            <LanguageSwitcher compact={isSimulatedMobile} />
+            {/* 4-Language Switcher — visible strictly before sign-in; hidden once authenticated */}
+            {isGuest && <LanguageSwitcher compact={isSimulatedMobile} />}
 
             {/* Daily Streak Counter with Dynamically Growing Fire Emoji (student & parent) */}
             {(role === 'student' || role === 'parent') && (

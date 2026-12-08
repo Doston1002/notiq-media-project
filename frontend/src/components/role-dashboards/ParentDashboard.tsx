@@ -13,7 +13,7 @@ import {
 import { loadScheduleLessons, saveScheduleLessons } from '../../data/scheduleData';
 import { loadNotifications, saveNotifications } from '../../utils/appData';
 import { getDiagnosticAreasMeta, getTargetSoundsMeta } from '../../data/contentRegistry';
-import { useAppLanguage } from '../../i18n';
+import { getLanguageOption, useAppLanguage } from '../../i18n';
 import type { AppLanguage } from '../../i18n/types';
 import {
   computeSoundProgression,
@@ -1492,9 +1492,15 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
               </div>
 
               <div>
-                <label className="font-bold text-slate-700 block mb-1">
-                  Logoped / Ustozni tanlang:
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="font-bold text-slate-700">
+                    Logoped / Ustozni tanlang:
+                  </label>
+                  <span className="text-[11px] font-bold text-amber-700">
+                    {getLanguageOption(currentUser.preferredLang || lang).shortCode} ·{' '}
+                    {getLanguageOption(currentUser.preferredLang || lang).nativeName}
+                  </span>
+                </div>
                 {teachers.length > 0 ? (
                   <select
                     required
@@ -1511,9 +1517,8 @@ export const ParentDashboard: React.FC<ParentDashboardProps> = ({
                     ))}
                   </select>
                 ) : (
-                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px]">
-                    Hozircha SuperAdmin tomonidan yaratilgan faol logoped/ustoz yo‘q. Farzandni
-                    hozir yaratib, keyinroq ustozga biriktirish mumkin.
+                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] leading-relaxed">
+                    Hozircha «{getLanguageOption(currentUser.preferredLang || lang).nativeName}» tili bo‘yicha faol logoped/ustoz qo‘shilmagan. Farzandni hozir yaratib, keyinroq shu tildagi logopedga biriktirish mumkin.
                   </div>
                 )}
               </div>

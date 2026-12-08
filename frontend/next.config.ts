@@ -51,6 +51,19 @@ const nextConfig: NextConfig = {
   experimental: {
     proxyTimeout: 120_000,
   },
+  async headers() {
+    return [
+      {
+        source: '/((?!_next/static|_next/image|api|favicon.ico|assets).*)',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'no-cache, no-store, must-revalidate',
+          },
+        ],
+      },
+    ];
+  },
   async rewrites() {
     return [
       {

@@ -49,38 +49,71 @@ button, a, input, select {
   touch-action: manipulation;
 }
 
-/* Notiq Ustasi Digital Badge Modal Animations */
+/* Notiq Ustasi & Reward Modal Spring Animations (60 FPS GPU-composited) */
 @keyframes masteryOverlayIn {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 
 @keyframes masteryCardIn {
-  0% { opacity: 0; transform: translateY(18px) scale(0.92); }
-  100% { opacity: 1; transform: translateY(0) scale(1); }
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale3d(0.9, 0.9, 1);
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  62% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0) scale3d(1.018, 1.018, 1);
+    animation-timing-function: cubic-bezier(0.34, 1.2, 0.64, 1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
 }
 
 @keyframes masteryCrestDrop {
-  0% { opacity: 0; transform: translateY(-20px) scale(0.72) rotate(-8deg); }
-  65% { opacity: 1; transform: translateY(4px) scale(1.05) rotate(2deg); }
-  100% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0) scale3d(0.62, 0.62, 1) rotate(-10deg);
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  52% {
+    opacity: 1;
+    transform: translate3d(0, 3px, 0) scale3d(1.09, 1.09, 1) rotate(3deg);
+    animation-timing-function: cubic-bezier(0.34, 1.2, 0.64, 1);
+  }
+  78% {
+    opacity: 1;
+    transform: translate3d(0, -1px, 0) scale3d(0.97, 0.97, 1) rotate(-1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1) rotate(0deg);
+  }
 }
 
 @keyframes masteryRaysRotate {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+  from { transform: rotate(0deg) translateZ(0); }
+  to { transform: rotate(360deg) translateZ(0); }
 }
 
 @keyframes masterySheenSweep {
-  0% { transform: translateX(-160%) skewX(-22deg); opacity: 0; }
-  25% { opacity: 0.65; }
-  55% { transform: translateX(220%) skewX(-22deg); opacity: 0; }
-  100% { transform: translateX(220%) skewX(-22deg); opacity: 0; }
+  0% { transform: translate3d(-160%, 0, 0) skewX(-22deg); opacity: 0; }
+  22% { opacity: 0.68; }
+  52% { transform: translate3d(240%, 0, 0) skewX(-22deg); opacity: 0; }
+  100% { transform: translate3d(240%, 0, 0) skewX(-22deg); opacity: 0; }
+}
+
+@keyframes celebrationSheenOnce {
+  0% { transform: translate3d(-150%, 0, 0) skewX(-22deg); opacity: 0; }
+  30% { opacity: 0.72; }
+  100% { transform: translate3d(320%, 0, 0) skewX(-22deg); opacity: 0; }
 }
 
 @keyframes masteryFloat {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-6px); }
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -5px, 0); }
 }
 
 @keyframes masteryVoiceWave {
@@ -88,12 +121,33 @@ button, a, input, select {
   50% { transform: scaleY(1); opacity: 1; }
 }
 
-.animate-mastery-overlay { animation: masteryOverlayIn 240ms cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-.animate-mastery-card { animation: masteryCardIn 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-.animate-mastery-crest { animation: masteryCrestDrop 620ms cubic-bezier(0.16, 1, 0.3, 1) 100ms both; }
-.animate-mastery-rays { animation: masteryRaysRotate 24s linear infinite; }
-.animate-mastery-sheen { animation: masterySheenSweep 3.4s ease-in-out 0.7s infinite; }
-.animate-mastery-float { animation: masteryFloat 3.6s ease-in-out 0.8s infinite; }
+.animate-mastery-overlay { animation: masteryOverlayIn 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.animate-mastery-card {
+  animation: masteryCardIn 320ms linear forwards;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+.animate-mastery-crest {
+  animation: masteryCrestDrop 500ms linear 60ms both;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+.animate-mastery-rays {
+  animation: masteryRaysRotate 22s linear infinite;
+  will-change: transform;
+}
+.animate-mastery-sheen {
+  animation: masterySheenSweep 3s ease-in-out 0.45s infinite;
+  will-change: transform, opacity;
+}
+.animate-celebration-sheen {
+  animation: celebrationSheenOnce 620ms cubic-bezier(0.22, 1, 0.36, 1) 180ms both;
+  will-change: transform, opacity;
+}
+.animate-mastery-float {
+  animation: masteryFloat 3.2s ease-in-out 0.55s infinite;
+  will-change: transform;
+}
 .animate-mastery-wave-1 { animation: masteryVoiceWave 780ms ease-in-out 0ms infinite; }
 .animate-mastery-wave-2 { animation: masteryVoiceWave 680ms ease-in-out 120ms infinite; }
 .animate-mastery-wave-3 { animation: masteryVoiceWave 820ms ease-in-out 240ms infinite; }
@@ -102,13 +156,13 @@ button, a, input, select {
 .animate-mastery-wave-6 { animation: masteryVoiceWave 700ms ease-in-out 300ms infinite; }
 
 @keyframes dailyGoalBreathe {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.035); }
+  0%, 100% { transform: scale3d(1, 1, 1); }
+  50% { transform: scale3d(1.035, 1.035, 1); }
 }
 
 @keyframes dailyGoalHaloBreathe {
-  0%, 100% { transform: scale(0.95); opacity: 0.24; }
-  50% { transform: scale(1.09); opacity: 0.58; }
+  0%, 100% { transform: scale3d(0.95, 0.95, 1); opacity: 0.24; }
+  50% { transform: scale3d(1.09, 1.09, 1); opacity: 0.58; }
 }
 
 .animate-goal-ring-breathe {
@@ -130,12 +184,264 @@ button, a, input, select {
   animation-play-state: paused;
 }
 
+/* Universal 60 FPS Parabolic & Damped-Spring Celebration Physics (compositor-only) */
+@keyframes celebrationHaloExpand {
+  0% {
+    transform: scale3d(0.42, 0.42, 1);
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  28% {
+    transform: scale3d(1.06, 1.06, 1);
+    opacity: 0.9;
+    animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
+  }
+  100% {
+    transform: scale3d(1.44, 1.44, 1);
+    opacity: 0;
+  }
+}
+
+@keyframes celebrationRippleRing {
+  0% {
+    transform: scale3d(0.52, 0.52, 1);
+    opacity: 0.88;
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  100% {
+    transform: scale3d(1.82, 1.82, 1);
+    opacity: 0;
+  }
+}
+
+@keyframes celebrationBadgePop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0) scale3d(0.76, 0.76, 1);
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  16% {
+    opacity: 1;
+    transform: translate3d(0, -6px, 0) scale3d(1.048, 1.048, 1);
+    animation-timing-function: cubic-bezier(0.34, 1.2, 0.64, 1);
+  }
+  25% {
+    opacity: 1;
+    transform: translate3d(0, 2px, 0) scale3d(0.985, 0.985, 1);
+    animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
+  }
+  33% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1.006, 1.006, 1);
+  }
+  39% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+  }
+  84% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+    animation-timing-function: cubic-bezier(0.4, 0, 1, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0) scale3d(0.94, 0.94, 1);
+  }
+}
+
+@keyframes celebrationEmblemSpring {
+  0% {
+    opacity: 0;
+    transform: scale3d(0.45, 0.45, 1) rotate(-14deg);
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  44% {
+    opacity: 1;
+    transform: scale3d(1.14, 1.14, 1) rotate(5deg);
+    animation-timing-function: cubic-bezier(0.34, 1.2, 0.64, 1);
+  }
+  72% {
+    opacity: 1;
+    transform: scale3d(0.95, 0.95, 1) rotate(-2deg);
+  }
+  88% {
+    opacity: 1;
+    transform: scale3d(1.03, 1.03, 1) rotate(1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale3d(1, 1, 1) rotate(0deg);
+  }
+}
+
+/* Parabolic Ballistic Star Trajectory: fast launch -> apex hang -> gravity curve & spin deceleration */
+@keyframes starFlightParticle {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale3d(0.32, 0.32, 1) rotate(0deg);
+    animation-timing-function: cubic-bezier(0.14, 0.92, 0.28, 1);
+  }
+  19% {
+    opacity: 1;
+    transform: translate3d(
+        calc(var(--tx, 0px) * 0.44),
+        calc(var(--apex-y, var(--ty, -120px)) * 0.8),
+        0
+      )
+      scale3d(1.16, 1.16, 1)
+      rotate(calc(var(--rot, 160deg) * 0.44));
+    animation-timing-function: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  }
+  48% {
+    opacity: 1;
+    transform: translate3d(
+        calc(var(--tx, 0px) * 0.78),
+        var(--apex-y, var(--ty, -120px)),
+        0
+      )
+      scale3d(0.98, 0.98, 1)
+      rotate(calc(var(--rot, 160deg) * 0.76));
+    animation-timing-function: cubic-bezier(0.55, 0.08, 0.68, 0.53);
+  }
+  78% {
+    opacity: 0.82;
+    transform: translate3d(
+        calc(var(--tx, 0px) * 0.98),
+        calc(var(--apex-y, var(--ty, -120px)) + var(--drop-y, 26px)),
+        0
+      )
+      scale3d(0.76, 0.76, 1)
+      rotate(calc(var(--rot, 160deg) * 0.94));
+    animation-timing-function: ease-in;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(
+        calc(var(--tx, 0px) * 1.1),
+        calc(var(--apex-y, var(--ty, -120px)) + var(--drop-y, 26px) + 32px),
+        0
+      )
+      scale3d(0.26, 0.26, 1)
+      rotate(var(--rot, 160deg));
+  }
+}
+
+@keyframes starSparkParticle {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale3d(0.25, 0.25, 1) rotate(0deg);
+    animation-timing-function: cubic-bezier(0.12, 0.9, 0.28, 1);
+  }
+  26% {
+    opacity: 1;
+    transform: translate3d(
+        calc(var(--tx, 0px) * 0.58),
+        calc(var(--apex-y, -80px) * 0.92),
+        0
+      )
+      scale3d(1.12, 1.12, 1)
+      rotate(calc(var(--rot, 90deg) * 0.55));
+    animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95);
+  }
+  65% {
+    opacity: 0.85;
+    transform: translate3d(
+        calc(var(--tx, 0px) * 0.92),
+        calc(var(--apex-y, -80px) + var(--drop-y, 18px)),
+        0
+      )
+      scale3d(0.72, 0.72, 1)
+      rotate(calc(var(--rot, 90deg) * 0.88));
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(
+        var(--tx, 0px),
+        calc(var(--apex-y, -80px) + var(--drop-y, 18px) + 22px),
+        0
+      )
+      scale3d(0.15, 0.15, 1)
+      rotate(var(--rot, 90deg));
+  }
+}
+
+@keyframes starOrbitTwinkle {
+  0%, 100% { transform: scale3d(0.76, 0.76, 1) rotate(0deg); opacity: 0.45; }
+  50% { transform: scale3d(1.16, 1.16, 1) rotate(18deg); opacity: 1; }
+}
+
+@keyframes rewardBurstPulse {
+  0% { transform: scale3d(0.92, 0.92, 1); }
+  45% { transform: scale3d(1.065, 1.065, 1); }
+  100% { transform: scale3d(1, 1, 1); }
+}
+
+.animate-celebration-halo {
+  animation: celebrationHaloExpand 680ms linear forwards;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  contain: layout style paint;
+}
+
+.animate-celebration-ripple {
+  animation: celebrationRippleRing 620ms linear forwards;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  contain: layout style paint;
+}
+
+.animate-celebration-badge {
+  animation: celebrationBadgePop 1350ms linear forwards;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  contain: layout style;
+}
+
+.animate-celebration-badge-long {
+  animation: celebrationBadgePop 1850ms linear forwards;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  contain: layout style;
+}
+
+.animate-celebration-emblem {
+  animation: celebrationEmblemSpring 540ms linear 55ms both;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+.animate-star-flight {
+  animation: starFlightParticle 780ms linear var(--delay, 0ms) both;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  contain: layout style paint;
+}
+
+.animate-star-spark {
+  animation: starSparkParticle 620ms linear var(--delay, 0ms) both;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  contain: layout style paint;
+}
+
+.animate-star-twinkle {
+  animation: starOrbitTwinkle 1.9s ease-in-out var(--delay, 0ms) infinite;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+.animate-reward-burst {
+  animation: rewardBurstPulse 360ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-mastery-overlay,
   .animate-mastery-card,
   .animate-mastery-crest,
   .animate-mastery-rays,
   .animate-mastery-sheen,
+  .animate-celebration-sheen,
   .animate-mastery-float,
   .animate-mastery-wave-1,
   .animate-mastery-wave-2,
@@ -144,7 +450,16 @@ button, a, input, select {
   .animate-mastery-wave-5,
   .animate-mastery-wave-6,
   .animate-goal-ring-breathe,
-  .animate-goal-halo-breathe {
+  .animate-goal-halo-breathe,
+  .animate-celebration-halo,
+  .animate-celebration-ripple,
+  .animate-celebration-badge,
+  .animate-celebration-badge-long,
+  .animate-celebration-emblem,
+  .animate-star-flight,
+  .animate-star-spark,
+  .animate-star-twinkle,
+  .animate-reward-burst {
     animation: none !important;
   }
 }

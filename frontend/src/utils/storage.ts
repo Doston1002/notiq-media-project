@@ -198,21 +198,48 @@ export function upsertStarPathSnapshot(
   existingHistory: StarPathDailySnapshot[] | undefined,
   sound: string,
   stat: PronunciationSoundProgress,
-  dateStr: string = new Date().toISOString().slice(0, 10)
+  dateStr: string = getLocalDateKey(),
+  attemptScore?: number,
+  isCorrect?: boolean
 ): StarPathDailySnapshot[] {
   const prog = computeSoundProgression(stat);
   const normalizedSound = sound.toUpperCase();
   const list = Array.isArray(existingHistory) ? existingHistory.map((item) => ({ ...item })) : [];
   const idx = list.findIndex((item) => item.date === dateStr && item.sound === normalizedSound);
 
+  const clampedScore =
+    typeof attemptScore === 'number' && Number.isFinite(attemptScore)
+      ? Math.max(0, Math.min(100, Math.round(attemptScore)))
+      : typeof isCorrect === 'boolean'
+        ? isCorrect
+          ? 100
+          : Math.max(0, Math.min(100, Math.round(stat.accuracy || 0)))
+        : Math.max(0, Math.min(100, Math.round(stat.accuracy || 0)));
+
   if (idx >= 0) {
+    const prev = list[idx];
+    const prevCount = Math.max(0, prev.exercisesDoneToday || 0);
+    const nextCount = prevCount + 1;
+    const prevSum =
+      typeof prev.dailyAccuracySum === 'number'
+        ? prev.dailyAccuracySum
+        : prevCount * Math.max(0, Math.min(100, prev.accuracy || 0));
+    const nextSum = prevSum + clampedScore;
+    const prevCorrect =
+      typeof prev.dailyCorrectCount === 'number'
+        ? prev.dailyCorrectCount
+        : Math.round((prevCount * Math.max(0, Math.min(100, prev.accuracy || 0))) / 100);
+    const nextCorrect = prevCorrect + (isCorrect ? 1 : 0);
+
     list[idx] = {
-      ...list[idx],
+      ...prev,
       unlockedStage: prog.unlockedMaxLevel,
       completedStages: prog.completedLevels.length,
       totalStars: prog.totalEarnedStars,
-      exercisesDoneToday: (list[idx].exercisesDoneToday || 0) + 1,
-      accuracy: stat.accuracy,
+      exercisesDoneToday: nextCount,
+      accuracy: Math.round(nextSum / nextCount),
+      dailyAccuracySum: nextSum,
+      dailyCorrectCount: nextCorrect,
     };
   } else {
     list.push({
@@ -222,14 +249,16 @@ export function upsertStarPathSnapshot(
       completedStages: prog.completedLevels.length,
       totalStars: prog.totalEarnedStars,
       exercisesDoneToday: 1,
-      accuracy: stat.accuracy,
+      accuracy: clampedScore,
+      dailyAccuracySum: clampedScore,
+      dailyCorrectCount: isCorrect ? 1 : 0,
     });
   }
 
   // Retain last 45 days max to keep storage lean
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - 45);
-  const cutoffStr = cutoff.toISOString().slice(0, 10);
+  const cutoffStr = getLocalDateKey(cutoff);
   return list.filter((item) => item.date >= cutoffStr);
 }
 

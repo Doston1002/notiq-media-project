@@ -76,6 +76,7 @@ import {
   fetchTeacherStudentsOverviewApi,
   toggleStudentAssignmentApi,
   fetchChatRoomsApi,
+  fetchChatGroupsApi,
   logoutApi,
   getInMemoryAuthUser,
   setInMemoryAuthSession,
@@ -99,6 +100,17 @@ import {
   TeacherMobileSection,
 } from './MobileBottomNav';
 import { HomePage } from './HomePage';
+import {
+  CelebrationEvent,
+  CelebrationVariant,
+  ExerciseCelebrationOverlay,
+} from './ExerciseCelebrationOverlay';
+import {
+  attemptChunkRecoveryReload,
+  clearChunkRecoveryGuard,
+  isChunkLoadError,
+  retryDynamicImport,
+} from '../utils/chunkRecovery';
 
 const ViewChunkFallback = () => (
   <div className="w-full min-h-[45vh] flex items-center justify-center py-16">
@@ -109,111 +121,137 @@ const ViewChunkFallback = () => (
   </div>
 );
 
-// Lazy-loaded Views (SSR preserved for SEO, code-split out of initial Home bundle)
+// Lazy-loaded Views (SSR preserved for SEO, code-split with automatic ChunkLoadError retry)
 const AuthLoginView = dynamic(
-  () => import('./AuthLoginView').then((m) => m.AuthLoginView),
+  () => retryDynamicImport(() => import('./AuthLoginView')).then((m) => m.AuthLoginView),
   { loading: ViewChunkFallback }
 );
 const DiagnostikaView = dynamic(
-  () => import('./DiagnostikaView').then((m) => m.DiagnostikaView),
+  () => retryDynamicImport(() => import('./DiagnostikaView')).then((m) => m.DiagnostikaView),
   { loading: ViewChunkFallback }
 );
 const TovushniTopView = dynamic(
-  () => import('./TovushniTopView').then((m) => m.TovushniTopView),
+  () => retryDynamicImport(() => import('./TovushniTopView')).then((m) => m.TovushniTopView),
   { loading: ViewChunkFallback }
 );
 const RasminiNomlaView = dynamic(
-  () => import('./RasminiNomlaView').then((m) => m.RasminiNomlaView),
+  () => retryDynamicImport(() => import('./RasminiNomlaView')).then((m) => m.RasminiNomlaView),
   { loading: ViewChunkFallback }
 );
 const SozniTuzView = dynamic(
-  () => import('./SozniTuzView').then((m) => m.SozniTuzView),
+  () => retryDynamicImport(() => import('./SozniTuzView')).then((m) => m.SozniTuzView),
   { loading: ViewChunkFallback }
 );
 const GapTuzView = dynamic(
-  () => import('./GapTuzView').then((m) => m.GapTuzView),
+  () => retryDynamicImport(() => import('./GapTuzView')).then((m) => m.GapTuzView),
   { loading: ViewChunkFallback }
 );
 const HikoyaTuzView = dynamic(
-  () => import('./HikoyaTuzView').then((m) => m.HikoyaTuzView),
+  () => retryDynamicImport(() => import('./HikoyaTuzView')).then((m) => m.HikoyaTuzView),
   { loading: ViewChunkFallback }
 );
 const NatijalarView = dynamic(
-  () => import('./NatijalarView').then((m) => m.NatijalarView),
+  () => retryDynamicImport(() => import('./NatijalarView')).then((m) => m.NatijalarView),
   { loading: ViewChunkFallback }
 );
 const LogopedView = dynamic(
-  () => import('./LogopedView').then((m) => m.LogopedView),
+  () => retryDynamicImport(() => import('./LogopedView')).then((m) => m.LogopedView),
   { loading: ViewChunkFallback }
 );
 const TalaffuzniRivojlantirishView = dynamic(
-  () => import('./TalaffuzniRivojlantirishView').then((m) => m.TalaffuzniRivojlantirishView),
+  () =>
+    retryDynamicImport(() => import('./TalaffuzniRivojlantirishView')).then(
+      (m) => m.TalaffuzniRivojlantirishView
+    ),
   { loading: ViewChunkFallback }
 );
 const HikoyachalarView = dynamic(
-  () => import('./HikoyachalarView').then((m) => m.HikoyachalarView),
+  () => retryDynamicImport(() => import('./HikoyachalarView')).then((m) => m.HikoyachalarView),
   { loading: ViewChunkFallback }
 );
 const ResourceLibraryView = dynamic(
-  () => import('./ResourceLibraryView').then((m) => m.ResourceLibraryView),
+  () =>
+    retryDynamicImport(() => import('./ResourceLibraryView')).then((m) => m.ResourceLibraryView),
   { loading: ViewChunkFallback }
 );
 const SuperAdminDashboard = dynamic(
-  () => import('./role-dashboards/SuperAdminDashboard').then((m) => m.SuperAdminDashboard),
+  () =>
+    retryDynamicImport(() => import('./role-dashboards/SuperAdminDashboard')).then(
+      (m) => m.SuperAdminDashboard
+    ),
   { loading: ViewChunkFallback }
 );
 const ParentDashboard = dynamic(
-  () => import('./role-dashboards/ParentDashboard').then((m) => m.ParentDashboard),
+  () =>
+    retryDynamicImport(() => import('./role-dashboards/ParentDashboard')).then(
+      (m) => m.ParentDashboard
+    ),
   { loading: ViewChunkFallback }
 );
 const ArticulationMirrorView = dynamic(
-  () => import('./ArticulationMirrorView').then((m) => m.ArticulationMirrorView),
+  () =>
+    retryDynamicImport(() => import('./ArticulationMirrorView')).then(
+      (m) => m.ArticulationMirrorView
+    ),
   { loading: ViewChunkFallback }
 );
 const TongueTwistersMetronomeView = dynamic(
-  () => import('./TongueTwistersMetronomeView').then((m) => m.TongueTwistersMetronomeView),
+  () =>
+    retryDynamicImport(() => import('./TongueTwistersMetronomeView')).then(
+      (m) => m.TongueTwistersMetronomeView
+    ),
   { loading: ViewChunkFallback }
 );
 const PersonalPlanView = dynamic(
-  () => import('./PersonalPlanView').then((m) => m.PersonalPlanView),
+  () => retryDynamicImport(() => import('./PersonalPlanView')).then((m) => m.PersonalPlanView),
   { loading: ViewChunkFallback }
 );
 const VirtualCompanionView = dynamic(
-  () => import('./VirtualCompanionView').then((m) => m.VirtualCompanionView),
+  () =>
+    retryDynamicImport(() => import('./VirtualCompanionView')).then((m) => m.VirtualCompanionView),
   { loading: ViewChunkFallback }
 );
 const ChatWorkspaceView = dynamic(
-  () => import('./ChatWorkspaceView').then((m) => m.ChatWorkspaceView),
+  () => retryDynamicImport(() => import('./ChatWorkspaceView')).then((m) => m.ChatWorkspaceView),
   { loading: ViewChunkFallback }
 );
 
-// Lazy-loaded Modals (loaded on demand when opened)
+// Lazy-loaded Modals (loaded on demand when opened, with automatic ChunkLoadError retry)
 const NotificationCenterModal = dynamic(
-  () => import('./NotificationCenterModal').then((m) => m.NotificationCenterModal),
+  () =>
+    retryDynamicImport(() => import('./NotificationCenterModal')).then(
+      (m) => m.NotificationCenterModal
+    ),
   { ssr: false }
 );
 const RewardModal = dynamic(
-  () => import('./RewardModal').then((m) => m.RewardModal),
+  () => retryDynamicImport(() => import('./RewardModal')).then((m) => m.RewardModal),
   { ssr: false }
 );
 const NotiqUstasiModal = dynamic(
-  () => import('./NotiqUstasiModal').then((m) => m.NotiqUstasiModal),
+  () => retryDynamicImport(() => import('./NotiqUstasiModal')).then((m) => m.NotiqUstasiModal),
   { ssr: false }
 );
 const AudioTranscriptionModal = dynamic(
-  () => import('./AudioTranscriptionModal').then((m) => m.AudioTranscriptionModal),
+  () =>
+    retryDynamicImport(() => import('./AudioTranscriptionModal')).then(
+      (m) => m.AudioTranscriptionModal
+    ),
   { ssr: false }
 );
 const LiveVoiceConversationModal = dynamic(
-  () => import('./LiveVoiceConversationModal').then((m) => m.LiveVoiceConversationModal),
+  () =>
+    retryDynamicImport(() => import('./LiveVoiceConversationModal')).then(
+      (m) => m.LiveVoiceConversationModal
+    ),
   { ssr: false }
 );
 const GeminiChatbotModal = dynamic(
-  () => import('./GeminiChatbotModal').then((m) => m.GeminiChatbotModal),
+  () => retryDynamicImport(() => import('./GeminiChatbotModal')).then((m) => m.GeminiChatbotModal),
   { ssr: false }
 );
 const UserProfileModal = dynamic(
-  () => import('./UserProfileModal').then((m) => m.UserProfileModal),
+  () => retryDynamicImport(() => import('./UserProfileModal')).then((m) => m.UserProfileModal),
   { ssr: false }
 );
 
@@ -410,10 +448,57 @@ function NotiqKidsAppInner({ initialLang }: NotiqKidsClientAppProps) {
   const [liveActivityToast, setLiveActivityToast] = useState<StudentActivityEvent | null>(null);
   const liveToastTimerRef = useRef<number | null>(null);
   const [chatUnreadCount, setChatUnreadCount] = useState(0);
+  const [targetChatGroupId, setTargetChatGroupId] = useState<string | null>(null);
+  const [activeCelebration, setActiveCelebration] = useState<CelebrationEvent | null>(null);
+  const celebrationSeqRef = useRef(0);
+  const triggerCelebration = useCallback(
+    (payload: {
+      variant: CelebrationVariant;
+      starsEarned: number;
+      title?: string;
+      subtitle?: string;
+      badgeLabel?: string;
+    }) => {
+      celebrationSeqRef.current += 1;
+      setActiveCelebration({
+        id: celebrationSeqRef.current,
+        ...payload,
+      });
+    },
+    []
+  );
+  const handleCelebrationComplete = useCallback((eventId: number) => {
+    setActiveCelebration((prev) => (prev && prev.id === eventId ? null : prev));
+  }, []);
   const currentViewRef = useRef<ViewMode>(currentView);
   useEffect(() => {
     currentViewRef.current = currentView;
   }, [currentView]);
+
+  // Recover gracefully if a stale/dropped Next.js chunk triggers a window error or rejection
+  useEffect(() => {
+    const clearTimer = window.setTimeout(() => clearChunkRecoveryGuard(), 8000);
+
+    const handleWindowError = (event: ErrorEvent) => {
+      if (isChunkLoadError(event.error || event.message)) {
+        attemptChunkRecoveryReload();
+      }
+    };
+    const handleUnhandledRejection = (event: PromiseRejectionEvent) => {
+      if (isChunkLoadError(event.reason)) {
+        event.preventDefault();
+        attemptChunkRecoveryReload();
+      }
+    };
+
+    window.addEventListener('error', handleWindowError);
+    window.addEventListener('unhandledrejection', handleUnhandledRejection);
+    return () => {
+      window.clearTimeout(clearTimer);
+      window.removeEventListener('error', handleWindowError);
+      window.removeEventListener('unhandledrejection', handleUnhandledRejection);
+    };
+  }, []);
 
   const [assignments, setAssignments] = useState<Assignment[]>(DEFAULT_ASSIGNMENTS);
   const [notifications, setNotifications] = useState<NotificationItem[]>(DEFAULT_NOTIFICATIONS);
@@ -481,6 +566,25 @@ function NotiqKidsAppInner({ initialLang }: NotiqKidsClientAppProps) {
   useEffect(() => {
     syncLanguageSynchronously(initialLang);
   }, [initialLang]);
+
+  // Session language lock: keep authenticated non-superadmin users locked to their account's preferredLang
+  useEffect(() => {
+    if (!authenticatedUser) return;
+    if (authenticatedUser.role === 'superadmin') return;
+    const boundLang = authenticatedUser.preferredLang;
+    if (!boundLang || boundLang === activeLocale) return;
+
+    audioManager.stopSpeaking();
+    activeLangRef.current = boundLang;
+    syncLanguageSynchronously(boundLang);
+    const safeView = isViewAllowedForRole(routeView, authenticatedUser.role)
+      ? routeView
+      : getDefaultViewForRole(authenticatedUser.role);
+    const targetHref = getHrefForView(boundLang, safeView);
+    if (pathname !== targetHref) {
+      router.replace(targetHref);
+    }
+  }, [authenticatedUser, activeLocale, routeView, pathname, router]);
 
   // Switch active language progress cleanly whenever user switches language
   useEffect(() => {
@@ -696,9 +800,21 @@ function NotiqKidsAppInner({ initialLang }: NotiqKidsClientAppProps) {
           ? requested
           : getDefaultViewForRole(user.role);
       setCurrentView(targetView);
-      const targetHref = getHrefForView(activeLangRef.current, targetView);
+
+      const boundLang: AppLanguage =
+        user.role === 'superadmin'
+          ? activeLangRef.current
+          : user.preferredLang || activeLangRef.current;
+
+      if (boundLang !== activeLangRef.current) {
+        audioManager.stopSpeaking();
+        activeLangRef.current = boundLang;
+        syncLanguageSynchronously(boundLang);
+      }
+
+      const targetHref = getHrefForView(boundLang, targetView);
       if (pathname !== targetHref) {
-        router.push(targetHref);
+        router.replace(targetHref);
       }
       hydrateRoleWorkspaceData(user);
       if (typeof window !== 'undefined') {
@@ -777,8 +893,13 @@ function NotiqKidsAppInner({ initialLang }: NotiqKidsClientAppProps) {
     }
 
     realtimeClient.connect();
-    fetchChatRoomsApi()
-      .then((res) => setChatUnreadCount(res.totalUnread))
+    Promise.all([
+      fetchChatRoomsApi().catch(() => ({ rooms: [], totalUnread: 0 })),
+      fetchChatGroupsApi().catch(() => ({ groups: [], totalGroupUnread: 0 })),
+    ])
+      .then(([roomsRes, groupsRes]) =>
+        setChatUnreadCount((roomsRes.totalUnread || 0) + (groupsRes.totalGroupUnread || 0))
+      )
       .catch(() => {});
 
     const unsubEvents = realtimeClient.subscribe((event: RealtimeInboundEvent) => {
@@ -954,6 +1075,14 @@ function NotiqKidsAppInner({ initialLang }: NotiqKidsClientAppProps) {
         ) {
           setChatUnreadCount((prev) => prev + 1);
         }
+      } else if (event.type === 'group:message') {
+        if (
+          event.message.kind !== 'system' &&
+          event.message.senderId !== authenticatedUser.id &&
+          currentViewRef.current !== 'chat'
+        ) {
+          setChatUnreadCount((prev) => prev + 1);
+        }
       }
     });
 
@@ -965,8 +1094,13 @@ function NotiqKidsAppInner({ initialLang }: NotiqKidsClientAppProps) {
       } else if (authenticatedUser.role === 'student') {
         hydrateAuthenticatedStudent(authenticatedUser);
       }
-      fetchChatRoomsApi()
-        .then((res) => setChatUnreadCount(res.totalUnread))
+      Promise.all([
+        fetchChatRoomsApi().catch(() => ({ rooms: [], totalUnread: 0 })),
+        fetchChatGroupsApi().catch(() => ({ groups: [], totalGroupUnread: 0 })),
+      ])
+        .then(([roomsRes, groupsRes]) =>
+          setChatUnreadCount((roomsRes.totalUnread || 0) + (groupsRes.totalGroupUnread || 0))
+        )
         .catch(() => {});
     });
 
@@ -1209,6 +1343,17 @@ function NotiqKidsAppInner({ initialLang }: NotiqKidsClientAppProps) {
     if (milestone.unlockedDailyGoalToday) {
       launchDailyGoalConfettiBlastOnceToday(currentUser.id);
       setShowRewardModal(true);
+    } else if (source !== 'talaffuz') {
+      triggerCelebration({
+        variant: 'exercise',
+        starsEarned: amount,
+        subtitle:
+          source === 'story'
+            ? t('nav.hikoyachalar')
+            : source === 'ai_transcribe'
+              ? t('nav.transcribe')
+              : undefined,
+      });
     }
   };
 
@@ -1260,6 +1405,12 @@ function NotiqKidsAppInner({ initialLang }: NotiqKidsClientAppProps) {
     if (milestone.unlockedDailyGoalToday) {
       launchDailyGoalConfettiBlastOnceToday(currentUser.id);
       setShowRewardModal(true);
+    } else {
+      triggerCelebration({
+        variant: 'exercise',
+        starsEarned: amount,
+        subtitle: activityMeta?.title,
+      });
     }
   };
 
@@ -1317,6 +1468,12 @@ function NotiqKidsAppInner({ initialLang }: NotiqKidsClientAppProps) {
     if (unlockedDailyStar) {
       launchDailyGoalConfettiBlastOnceToday(currentUser.id);
       setShowRewardModal(true);
+    } else if (isCorrect) {
+      triggerCelebration({
+        variant: 'exercise',
+        starsEarned: stars,
+        subtitle: moduleTitles[moduleKey],
+      });
     }
   };
 
@@ -1351,6 +1508,12 @@ function NotiqKidsAppInner({ initialLang }: NotiqKidsClientAppProps) {
       isSuccess: true,
       starsEarned: 5,
       progress: updated,
+    });
+
+    triggerCelebration({
+      variant: 'exercise',
+      starsEarned: 5,
+      subtitle: exercise.title || t('warmup.title'),
     });
   };
 
@@ -1537,9 +1700,10 @@ function NotiqKidsAppInner({ initialLang }: NotiqKidsClientAppProps) {
           initialSound={talaffuzTarget?.sound}
           initialLevel={talaffuzTarget?.level}
           soundProgress={progress.pronunciationStats}
+          starPathHistory={progress.starPathHistory}
           isMobile={viewMode === 'mobile'}
           onOpenMasteryModal={(sound) => setMasteryModalSound(sound)}
-          onUpdateSoundProgress={(sound, isCorrect, level, exerciseId) => {
+          onUpdateSoundProgress={(sound, isCorrect, level, exerciseId, attemptScore) => {
             const existing =
               progress.pronunciationStats?.[sound] || createFreshSoundStat(sound, activeLocale);
             const prevProgression = computeSoundProgression(existing);
@@ -1602,7 +1766,10 @@ function NotiqKidsAppInner({ initialLang }: NotiqKidsClientAppProps) {
             const nextStarPathHistory = upsertStarPathSnapshot(
               progress.starPathHistory,
               sound,
-              updatedSoundStat
+              updatedSoundStat,
+              undefined,
+              attemptScore,
+              isCorrect
             );
 
             const nextProgressSnapshot: UserProgress = {
@@ -1662,6 +1829,16 @@ function NotiqKidsAppInner({ initialLang }: NotiqKidsClientAppProps) {
               window.setTimeout(() => {
                 setMasteryModalSound(sound);
               }, 350);
+            } else if (isCorrect) {
+              const newlyCompletedLevel =
+                !prevProgression.isLevelCompleted(level) &&
+                nextProgression.isLevelCompleted(level);
+              triggerCelebration({
+                variant: newlyCompletedLevel ? 'level' : 'exercise',
+                starsEarned: newlyCompletedLevel ? 3 : 2,
+                badgeLabel: newlyCompletedLevel ? `${sound} · ${level}/8` : `${sound}`,
+                subtitle: `${nextAccuracy}%`,
+              });
             }
           }}
         />
@@ -1734,6 +1911,10 @@ function NotiqKidsAppInner({ initialLang }: NotiqKidsClientAppProps) {
           onDismissLiveToast={() => setLiveActivityToast(null)}
           isMobile={viewMode === 'mobile'}
           mobileSection={teacherMobileSection}
+          onOpenGroupChat={(groupId) => {
+            setTargetChatGroupId(groupId);
+            handleNavigate('chat');
+          }}
         />
       )}
 
@@ -1841,6 +2022,8 @@ function NotiqKidsAppInner({ initialLang }: NotiqKidsClientAppProps) {
           onUnreadChange={setChatUnreadCount}
           onBack={() => handleNavigate(getDefaultViewForRole(currentUser.role))}
           isMobile={viewMode === 'mobile'}
+          initialGroupId={targetChatGroupId}
+          onInitialGroupHandled={() => setTargetChatGroupId(null)}
         />
       )}
     </>
@@ -2140,6 +2323,11 @@ function NotiqKidsAppInner({ initialLang }: NotiqKidsClientAppProps) {
         onMarkAllAsRead={handleMarkAllNotificationsAsRead}
         onClearAll={handleClearAllNotifications}
         currentUserRole={currentUser.role}
+      />
+
+      <ExerciseCelebrationOverlay
+        event={!showRewardModal && !masteryModalSound ? activeCelebration : null}
+        onComplete={handleCelebrationComplete}
       />
 
       {!isGuest && (

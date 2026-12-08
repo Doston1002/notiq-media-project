@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { User, UserRole } from '../types';
-import { AppLanguage, useAppLanguage } from '../i18n';
+import { AppLanguage, getLanguageOption, useAppLanguage } from '../i18n';
 import {
   MyProfileResponse,
   ProfileRelatedPerson,
@@ -807,6 +807,41 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                     <div className="text-xs text-slate-500">{copy.joinedLabel}</div>
                     <div className="text-sm font-semibold text-slate-900 tabular-nums mt-0.5">
                       {displayedUser.createdAt || '—'}
+                    </div>
+                  </div>
+                  <div className="sm:col-span-2 pt-2 border-t border-slate-200/70">
+                    <div className="text-xs text-slate-500">
+                      {lang === 'ru'
+                        ? 'Язык речи и занятий'
+                        : lang === 'en'
+                          ? 'Bound speech therapy language'
+                          : lang === 'kaa'
+                            ? 'Бириктирилген сөйлеў тили'
+                            : 'Biriktirilgan nutq tili'}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mt-0.5">
+                      <div className="text-sm font-semibold text-slate-900">
+                        {displayedUser.role === 'superadmin'
+                          ? lang === 'ru'
+                            ? 'Все 4 языка (O‘Z · РУ · EN · ҚҚ)'
+                            : lang === 'en'
+                              ? 'All 4 languages (O‘Z · РУ · EN · ҚҚ)'
+                              : lang === 'kaa'
+                                ? 'Барлық 4 тил (O‘Z · РУ · EN · ҚҚ)'
+                                : 'Barcha 4 til (O‘Z · РУ · EN · ҚҚ)'
+                          : `${getLanguageOption(displayedUser.preferredLang || lang).nativeName} · ${getLanguageOption(displayedUser.preferredLang || lang).shortCode}`}
+                      </div>
+                      {displayedUser.role !== 'superadmin' && (
+                        <span className="text-[11px] text-slate-500">
+                          {lang === 'ru'
+                            ? 'Для смены языка выйдите из системы'
+                            : lang === 'en'
+                              ? 'Sign out to switch languages'
+                              : lang === 'kaa'
+                                ? 'Тилди өзгертиў ушын шығың'
+                                : 'Tilni o‘zgartirish uchun tizimdan chiqing'}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { ViewMode, PronunciationSoundProgress } from '../types';
+import { ViewMode, PronunciationSoundProgress, StarPathDailySnapshot } from '../types';
 import { EXERCISES_PER_LEVEL } from '../data/pronunciationData';
 import {
   getArticulationGroups,
@@ -30,8 +30,8 @@ import {
   Trophy,
   Crown
 } from 'lucide-react';
-import confetti from 'canvas-confetti';
 import { SoundStarPathMap } from './SoundStarPathMap';
+import { PronunciationAnalyticsPanel } from './PronunciationAnalyticsPanel';
 import { RealtimeAudioVisualizer } from './RealtimeAudioVisualizer';
 import { PronunciationFeedbackCard } from './PronunciationFeedbackCard';
 import {
@@ -44,8 +44,15 @@ interface TalaffuzniRivojlantirishViewProps {
   onNavigate: (view: ViewMode) => void;
   onRecordAttempt?: (moduleKey: 'talaffuz' | 'tovush' | 'rasm' | 'soz' | 'gap' | 'hikoya', isCorrect: boolean, stars?: number) => void;
   onEarnStars?: (amount: number) => void;
-  onUpdateSoundProgress?: (sound: string, isCorrect: boolean, level: number, exerciseId?: string) => void;
+  onUpdateSoundProgress?: (
+    sound: string,
+    isCorrect: boolean,
+    level: number,
+    exerciseId?: string,
+    attemptScore?: number
+  ) => void;
   soundProgress?: Record<string, PronunciationSoundProgress>;
+  starPathHistory?: StarPathDailySnapshot[];
   initialSound?: string;
   initialLevel?: number;
   isMobile?: boolean;
@@ -58,6 +65,7 @@ export const TalaffuzniRivojlantirishView: React.FC<TalaffuzniRivojlantirishView
   onEarnStars,
   onUpdateSoundProgress,
   soundProgress = {},
+  starPathHistory = [],
   initialSound,
   initialLevel,
   isMobile = false,
@@ -382,17 +390,21 @@ export const TalaffuzniRivojlantirishView: React.FC<TalaffuzniRivojlantirishView
       setAiEvaluation(result);
       setIsEvaluatingAi(false);
 
+      const attemptScore =
+        typeof result.pronunciationScore === 'number' && Number.isFinite(result.pronunciationScore)
+          ? Math.round(result.pronunciationScore)
+          : typeof result.matchScore === 'number' && Number.isFinite(result.matchScore)
+            ? Math.round(result.matchScore)
+            : result.isSuccess
+              ? 90
+              : 45;
+
       if (result.isSuccess) {
         audioManager.playSuccessSound();
         const nextDoneIds = new Set([...levelCompletedIds, currentExercise.id]);
         const justFinishedFullLevel =
           !isCurrentLevelCompleted && nextDoneIds.size >= EXERCISES_PER_LEVEL;
 
-        confetti({
-          particleCount: justFinishedFullLevel ? 60 : 30,
-          spread: justFinishedFullLevel ? 80 : 60,
-          origin: { y: 0.8 },
-        });
         if (onRecordAttempt) {
           onRecordAttempt('tovush', true, justFinishedFullLevel ? 3 : 1);
         }
@@ -400,7 +412,7 @@ export const TalaffuzniRivojlantirishView: React.FC<TalaffuzniRivojlantirishView
           onEarnStars(justFinishedFullLevel ? 3 : 1);
         }
         if (onUpdateSoundProgress) {
-          onUpdateSoundProgress(selectedSound, true, selectedLevel, currentExercise.id);
+          onUpdateSoundProgress(selectedSound, true, selectedLevel, currentExercise.id, attemptScore);
         }
         if (justFinishedFullLevel) {
           setJustCompletedLevel(selectedLevel);
@@ -411,7 +423,7 @@ export const TalaffuzniRivojlantirishView: React.FC<TalaffuzniRivojlantirishView
       } else {
         audioManager.playRetrySound();
         if (onUpdateSoundProgress) {
-          onUpdateSoundProgress(selectedSound, false, selectedLevel, currentExercise.id);
+          onUpdateSoundProgress(selectedSound, false, selectedLevel, currentExercise.id, attemptScore);
         }
       }
     } catch (err: any) {
@@ -630,6 +642,17 @@ export const TalaffuzniRivojlantirishView: React.FC<TalaffuzniRivojlantirishView
         }}
         isMobile={isMobile}
         justCompletedLevel={justCompletedLevel}
+      />
+
+      {/* 2.5. Expandable Per-Sound & 7-Day Comparative Voice Analytics */}
+      <PronunciationAnalyticsPanel
+        soundsMeta={visibleSoundsMeta}
+        soundProgress={soundProgress}
+        starPathHistory={starPathHistory}
+        selectedSound={selectedSound}
+        activeGroupTitle={activeGroupMeta?.shortTitle || null}
+        onSelectSound={handleSelectSound}
+        isMobile={isMobile}
       />
 
       {/* 3. Stage 1 vs Stage 2 Mode Switcher */}

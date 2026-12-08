@@ -48,6 +48,7 @@ export interface CreateAccountPayload {
   password: string;
   phone?: string;
   organization?: string;
+  preferredLang?: 'uz' | 'ru' | 'en' | 'kaa';
   linkedStudentId?: string;
   linkedParentId?: string;
   assignedTeacherId?: string;
@@ -58,6 +59,7 @@ export interface TeacherDirectoryItem {
   name: string;
   email: string;
   avatar: string;
+  preferredLang?: 'uz' | 'ru' | 'en' | 'kaa';
   organization?: string;
   phone?: string;
 }
@@ -220,6 +222,7 @@ export async function bootstrapSuperAdminApi(payload: {
   email: string;
   password: string;
   phone?: string;
+  preferredLang?: 'uz' | 'ru' | 'en' | 'kaa';
 }): Promise<{ user: User }> {
   const res = await apiRequest<{ accessToken: string; user: User }>(
     '/api/auth/bootstrap-superadmin',
@@ -236,13 +239,14 @@ export async function bootstrapSuperAdminApi(payload: {
 
 export async function loginApi(
   email: string,
-  password: string
+  password: string,
+  preferredLang?: 'uz' | 'ru' | 'en' | 'kaa'
 ): Promise<{ user: User }> {
   const res = await apiRequest<{ accessToken: string; user: User }>(
     '/api/auth/login',
     {
       method: 'POST',
-      body: { email, password },
+      body: { email, password, ...(preferredLang ? { preferredLang } : {}) },
       auth: false,
     }
   );
@@ -256,6 +260,7 @@ export async function registerParentApi(payload: {
   email: string;
   password: string;
   phone?: string;
+  preferredLang?: 'uz' | 'ru' | 'en' | 'kaa';
 }): Promise<{ user: User }> {
   const res = await apiRequest<{ accessToken: string; user: User }>(
     '/api/auth/register',
@@ -266,6 +271,7 @@ export async function registerParentApi(payload: {
         email: payload.email,
         password: payload.password,
         phone: payload.phone || '',
+        preferredLang: payload.preferredLang || 'uz',
       },
       auth: false,
     }
@@ -288,13 +294,14 @@ export async function requestEmailLoginCodeApi(
 
 export async function verifyEmailLoginCodeApi(
   email: string,
-  code: string
+  code: string,
+  preferredLang?: 'uz' | 'ru' | 'en' | 'kaa'
 ): Promise<{ user: User }> {
   const res = await apiRequest<{ accessToken: string; user: User }>(
     '/api/auth/email-code/verify',
     {
       method: 'POST',
-      body: { email, code },
+      body: { email, code, ...(preferredLang ? { preferredLang } : {}) },
       auth: false,
     }
   );
@@ -379,6 +386,7 @@ export async function createUserAccountApi(
       password: payload.password,
       phone: payload.phone || '',
       organization: payload.organization || '',
+      ...(payload.preferredLang ? { preferredLang: payload.preferredLang } : {}),
       linkedStudentId: payload.linkedStudentId || '',
       linkedParentId: payload.linkedParentId || '',
       assignedTeacherId: payload.assignedTeacherId || '',
@@ -509,6 +517,46 @@ export async function linkStudentTeacherApi(
       body: { studentId, teacherId },
     }
   );
+}
+
+export async function linkStudentsToTeacherApi(
+  studentIds: string[],
+  teacherId: string
+): Promise<{ students: User[]; teacher: User; linkedCount: number }> {
+  return apiRequest<{ students: User[]; teacher: User; linkedCount: number }>(
+    '/api/users/link-students-teacher',
+    {
+      method: 'POST',
+      body: { studentIds, teacherId },
+    }
+  );
+}
+
+export async function unlinkStudentFromTeacherApi(
+  studentId: string,
+  teacherId?: string
+): Promise<{ student: User; teacher: User | null }> {
+  return apiRequest<{ student: User; teacher: User | null }>(
+    '/api/users/unlink-student-teacher',
+    {
+      method: 'POST',
+      body: { studentId, ...(teacherId ? { teacherId } : {}) },
+    }
+  );
+}
+
+export async function updateUserLanguageApi(
+  userId: string,
+  preferredLang: 'uz' | 'ru' | 'en' | 'kaa'
+): Promise<User> {
+  const res = await apiRequest<{ user: User }>(
+    `/api/users/${encodeURIComponent(userId)}/language`,
+    {
+      method: 'PATCH',
+      body: { preferredLang },
+    }
+  );
+  return res.user;
 }
 
 export async function fetchMyStudentDataApi(): Promise<{
@@ -699,4 +747,172 @@ export async function generatePersonalPlan14DayApi(payload: {
   });
   return res.plan;
 }
+
+// ==================== GROUP MANAGEMENT & GROUP CHAT API ====================
+
+export async function fetchChatGroupsApi(): Promise<{
+  groups: import('../types').ChatGroupSummary[];
+  totalGroupUnread: number;
+}> {
+  const res = await apiRequest<{
+    groups: import('../types').ChatGroupSummary[];
+    totalGroupUnread: number;
+  }>('/api/groups', { method: 'GET' });
+  return {
+    groups: Array.isArray(res.groups) ? res.groups : [],
+    totalGroupUnread: typeof res.totalGroupUnread === 'number' ? res.totalGroupUnread : 0,
+  };
+}
+
+export async function fetchGroupCandidatesApi(
+  audience: import('../types').GroupAudienceType
+): Promise<import('../types').ChatGroupCandidate[]> {
+  const res = await apiRequest<{ candidates: import('../types').ChatGroupCandidate[] }>(
+    `/api/groups/candidates?audience=${encodeURIComponent(audience)}`,
+    { method: 'GET' }
+  );
+  return Array.isArray(res.candidates) ? res.candidates : [];
+}
+
+export async function createChatGroupApi(payload: {
+  name: string;
+  description?: string;
+  avatarEmoji?: string;
+  avatarColor?: import('../types').GroupAvatarColor;
+  audienceType: import('../types').GroupAudienceType;
+  grade?: import('../types').GroupGradeLevel;
+  onlyAdminsCanPost?: boolean;
+  memberIds?: string[];
+}): Promise<import('../types').ChatGroupSummary> {
+  const res = await apiRequest<{ group: import('../types').ChatGroupSummary }>('/api/groups', {
+    method: 'POST',
+    body: payload as unknown as Record<string, unknown>,
+  });
+  return res.group;
+}
+
+export async function updateChatGroupApi(
+  groupId: string,
+  payload: {
+    name?: string;
+    description?: string;
+    avatarEmoji?: string;
+    avatarColor?: import('../types').GroupAvatarColor;
+    grade?: import('../types').GroupGradeLevel;
+    isArchived?: boolean;
+    onlyAdminsCanPost?: boolean;
+  }
+): Promise<import('../types').ChatGroupSummary> {
+  const res = await apiRequest<{ group: import('../types').ChatGroupSummary }>(
+    `/api/groups/${encodeURIComponent(groupId)}`,
+    {
+      method: 'PATCH',
+      body: payload as unknown as Record<string, unknown>,
+    }
+  );
+  return res.group;
+}
+
+export async function regenerateGroupInviteCodeApi(
+  groupId: string
+): Promise<{ groupId: string; inviteCode: string }> {
+  return apiRequest<{ groupId: string; inviteCode: string }>(
+    `/api/groups/${encodeURIComponent(groupId)}/invite-code/regenerate`,
+    { method: 'POST' }
+  );
+}
+
+export async function addGroupMembersApi(
+  groupId: string,
+  userIds: string[]
+): Promise<import('../types').ChatGroupSummary> {
+  const res = await apiRequest<{ group: import('../types').ChatGroupSummary }>(
+    `/api/groups/${encodeURIComponent(groupId)}/members`,
+    {
+      method: 'POST',
+      body: { userIds },
+    }
+  );
+  return res.group;
+}
+
+export async function removeGroupMemberApi(
+  groupId: string,
+  memberId: string
+): Promise<import('../types').ChatGroupSummary> {
+  const res = await apiRequest<{ group: import('../types').ChatGroupSummary }>(
+    `/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(memberId)}`,
+    { method: 'DELETE' }
+  );
+  return res.group;
+}
+
+export async function leaveChatGroupApi(
+  groupId: string
+): Promise<{ groupId: string; left: true }> {
+  return apiRequest<{ groupId: string; left: true }>(
+    `/api/groups/${encodeURIComponent(groupId)}/leave`,
+    { method: 'POST' }
+  );
+}
+
+export async function joinChatGroupByCodeApi(
+  inviteCode: string
+): Promise<{ group: import('../types').ChatGroupSummary; alreadyMember: boolean }> {
+  return apiRequest<{ group: import('../types').ChatGroupSummary; alreadyMember: boolean }>(
+    '/api/groups/join',
+    {
+      method: 'POST',
+      body: { inviteCode },
+    }
+  );
+}
+
+export async function deleteChatGroupApi(
+  groupId: string
+): Promise<{ groupId: string; deleted: true }> {
+  return apiRequest<{ groupId: string; deleted: true }>(
+    `/api/groups/${encodeURIComponent(groupId)}`,
+    { method: 'DELETE' }
+  );
+}
+
+export async function fetchGroupMessagesApi(
+  groupId: string
+): Promise<import('../types').GroupChatMessageRecord[]> {
+  const res = await apiRequest<{ messages: import('../types').GroupChatMessageRecord[] }>(
+    `/api/groups/${encodeURIComponent(groupId)}/messages`,
+    { method: 'GET' }
+  );
+  return Array.isArray(res.messages) ? res.messages : [];
+}
+
+export async function sendGroupMessageApi(
+  groupId: string,
+  payload: {
+    text?: string;
+    stickerId?: string;
+    audioDataUrl?: string;
+    durationSec?: number;
+  }
+): Promise<import('../types').GroupChatMessageRecord> {
+  const res = await apiRequest<{ message: import('../types').GroupChatMessageRecord }>(
+    `/api/groups/${encodeURIComponent(groupId)}/messages`,
+    {
+      method: 'POST',
+      body: payload as unknown as Record<string, unknown>,
+    }
+  );
+  return res.message;
+}
+
+export async function markGroupReadApi(
+  groupId: string
+): Promise<{ groupId: string; lastReadAt: string }> {
+  return apiRequest<{ groupId: string; lastReadAt: string }>(
+    `/api/groups/${encodeURIComponent(groupId)}/read`,
+    { method: 'POST' }
+  );
+}
+
 

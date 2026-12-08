@@ -6,6 +6,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import { User, UserRole } from '../types';
 import {
   AuthCodeRequestResponse,
@@ -21,9 +22,11 @@ import {
   requestPasswordResetApi,
   verifyEmailLoginCodeApi,
 } from '../services/authApi';
-import { useAppLanguage } from '../i18n';
+import { AppLanguage, LANGUAGE_OPTIONS, useAppLanguage } from '../i18n';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { CountryPhoneInput } from './CountryPhoneInput';
+import { audioManager } from '../utils/audio';
+import { isSupportedLang } from '../lib/seo';
 import {
   CountryDialOption,
   DEFAULT_COUNTRY_ISO2,
@@ -52,6 +55,7 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Globe,
 } from 'lucide-react';
 
 interface AuthLoginViewProps {
@@ -64,15 +68,69 @@ interface AuthLoginViewProps {
 type LoginMethod = 'password' | 'email_code';
 type RecoveryMode = null | 'forgot_password' | 'forgot_email';
 
+const AUTH_LANG_COPY: Record<
+  AppLanguage,
+  {
+    label: string;
+    registerNote: string;
+    loginNote: string;
+  }
+> = {
+  uz: {
+    label: 'Nutq va mashg‘ulotlar tili',
+    registerNote:
+      'Tanlangan til hisobingizga biriktiriladi — barcha mashqlar, ovozli media va logopedlar shu tilda ishlaydi. Tilni o‘zgartirish uchun tizimdan chiqish kerak.',
+    loginNote:
+      'Tizimga kirgach hisobingizga biriktirilgan til faollashadi va chiqish qilmaguningizcha o‘zgarmaydi.',
+  },
+  ru: {
+    label: 'Язык речи и занятий',
+    registerNote:
+      'Выбранный язык закрепляется за аккаунтом — все упражнения, озвучка и логопеды работают на этом языке. Для смены языка потребуется выйти из системы.',
+    loginNote:
+      'После входа активируется язык, закреплённый за вашим аккаунтом, и сохраняется до выхода из системы.',
+  },
+  en: {
+    label: 'Speech therapy language',
+    registerNote:
+      'Your selected language is bound to your account — all exercises, voice audio, and therapists match this language. Sign out to switch languages.',
+    loginNote:
+      'After signing in, your session locks to your account’s bound language until you sign out.',
+  },
+  kaa: {
+    label: 'Сөйлеў ҳәм шынығыўлар тили',
+    registerNote:
+      'Таңланған тил аккаунтыңызға бириктириледи — барлық шынығыўлар, даўыслы медиа ҳәм логопедлер усы тилде ислейди. Тилди өзгертиў ушын системадан шығыў керек.',
+    loginNote:
+      'Киргеннен кейин аккаунтыңызға бириктирилген тил иске түседи ҳәм шықпағаныңызша өзгермейди.',
+  },
+};
+
 export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
   onAuthenticated,
   initialTab = 'register',
   onBackToHome,
   contextMessage,
 }) => {
-  const { t, lang } = useAppLanguage();
+  const { t, lang, setLanguage } = useAppLanguage();
+  const router = useRouter();
+  const pathname = usePathname();
   const phoneLang: PhoneLang =
     lang === 'ru' || lang === 'en' || lang === 'kaa' ? lang : 'uz';
+  const authLangCopy = AUTH_LANG_COPY[lang] || AUTH_LANG_COPY.uz;
+
+  const handleSelectAuthLanguage = (nextLang: AppLanguage) => {
+    if (nextLang === lang) return;
+    audioManager.stopSpeaking();
+    setLanguage(nextLang);
+    const parts = (pathname || '').split('/').filter(Boolean);
+    if (parts.length > 0 && isSupportedLang(parts[0])) {
+      parts[0] = nextLang;
+      router.replace(`/${parts.join('/')}`, { scroll: false });
+    } else {
+      router.replace(`/${nextLang}`, { scroll: false });
+    }
+  };
 
   const [status, setStatus] = useState<AuthStatusResponse | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
@@ -230,7 +288,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
     setErrorMsg(null);
     setSubmitting(true);
     try {
-      const { user } = await loginApi(email.trim(), password);
+      const { user } = await loginApi(email.trim(), password, lang);
       onAuthenticated(user);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Kirishda xatolik yuz berdi');
@@ -265,7 +323,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
     }
     setSubmitting(true);
     try {
-      const { user } = await verifyEmailLoginCodeApi(otpEmail.trim(), cleanCode);
+      const { user } = await verifyEmailLoginCodeApi(otpEmail.trim(), cleanCode, lang);
       onAuthenticated(user);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Kodni tasdiqlashda xatolik yuz berdi');
@@ -379,6 +437,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
         email: regEmail.trim(),
         password: regPassword,
         phone: regPhone.trim(),
+        preferredLang: lang,
       });
       onAuthenticated(user);
     } catch (err: any) {
@@ -408,6 +467,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
         email: setupEmail.trim(),
         password: setupPassword,
         phone: setupPhone.trim(),
+        preferredLang: lang,
       });
       onAuthenticated(user);
     } catch (err: any) {
@@ -1032,6 +1092,53 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
               </div>
             ) : (
               <div className="space-y-5">
+                {/* Pre-Login / Registration 4-Language Selector (bound to account on sign-up/sign-in) */}
+                <div className="space-y-2 pb-3 border-b border-slate-100">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                      <Globe className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span>{authLangCopy.label}</span>
+                    </span>
+                    <span className="text-[11px] font-bold text-amber-700 tabular-nums">
+                      {LANGUAGE_OPTIONS.find((item) => item.code === lang)?.shortCode || 'O‘Z'}
+                    </span>
+                  </div>
+                  <div
+                    role="radiogroup"
+                    aria-label={authLangCopy.label}
+                    className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200"
+                  >
+                    {LANGUAGE_OPTIONS.map((item) => {
+                      const active = item.code === lang;
+                      return (
+                        <button
+                          key={item.code}
+                          type="button"
+                          role="radio"
+                          id={`auth-lang-${item.code}`}
+                          aria-checked={active}
+                          onClick={() => handleSelectAuthLanguage(item.code)}
+                          className={`min-h-[38px] px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 ${
+                            active
+                              ? 'bg-white text-slate-900 shadow-xs border border-amber-300/90'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          <span className="text-[11px] font-extrabold text-amber-700 shrink-0">
+                            {item.shortCode}
+                          </span>
+                          <span className="truncate">{item.nativeName}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    {activeTab === 'register'
+                      ? authLangCopy.registerNote
+                      : authLangCopy.loginNote}
+                  </p>
+                </div>
+
                 {/* Primary Segmented Tab Switcher: Sign Up (Parent) | Sign In */}
                 <div
                   role="tablist"

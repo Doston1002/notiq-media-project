@@ -22,6 +22,8 @@ import {
   PublicUserRecord,
   StoredUserRecord,
   getDefaultAvatarForRole,
+  normalizeBackendLanguage,
+  parseBackendLanguage,
   sanitizeUser,
 } from '../database/user.schema.ts';
 import { AuthCodePurpose, StoredAuthCodeRecord } from '../database/auth-code.schema.ts';
@@ -186,6 +188,7 @@ export class AuthService implements OnModuleInit {
     email?: unknown;
     password?: unknown;
     phone?: unknown;
+    preferredLang?: unknown;
   }): Promise<{ accessToken: string; user: PublicUserRecord }> {
     const hasEnvSuperAdmin = Boolean(
       process.env.SUPERADMIN_EMAIL?.trim() && process.env.SUPERADMIN_PASSWORD?.trim()
@@ -213,6 +216,7 @@ export class AuthService implements OnModuleInit {
       const rawEmail = typeof input?.email === 'string' ? input.email.trim().toLowerCase() : '';
       const rawPassword = typeof input?.password === 'string' ? input.password : '';
       const normalizedPhone = validateAndNormalizeOptionalPhone(input?.phone);
+      const preferredLang = normalizeBackendLanguage(input?.preferredLang, 'uz');
 
       if (!rawName || rawName.length < 2 || rawName.length > 100) {
         throw new BadRequestException('To‘liq ism kamida 2 ta belgidan iborat bo‘lishi kerak');
@@ -238,6 +242,7 @@ export class AuthService implements OnModuleInit {
         role: 'superadmin',
         avatar: getDefaultAvatarForRole('superadmin'),
         status: 'active',
+        preferredLang,
         phone: normalizedPhone,
         organization: 'Notiq-Kids',
         createdAt: new Date().toISOString().slice(0, 10),
@@ -264,6 +269,7 @@ export class AuthService implements OnModuleInit {
   async login(input: {
     email?: unknown;
     password?: unknown;
+    preferredLang?: unknown;
   }): Promise<{ accessToken: string; user: PublicUserRecord }> {
     const rawEmail = typeof input?.email === 'string' ? input.email.trim().toLowerCase() : '';
     const rawPassword = typeof input?.password === 'string' ? input.password : '';
@@ -272,7 +278,7 @@ export class AuthService implements OnModuleInit {
       throw new BadRequestException('Email va parolni to‘g‘ri kiriting');
     }
 
-    const userRecord = await this.db.findByEmail(rawEmail);
+    let userRecord = await this.db.findByEmail(rawEmail);
     if (!userRecord) {
       throw new UnauthorizedException('Email yoki parol noto‘g‘ri');
     }
@@ -284,6 +290,17 @@ export class AuthService implements OnModuleInit {
     const isValid = await verifyPassword(rawPassword, userRecord.passwordHash);
     if (!isValid) {
       throw new UnauthorizedException('Email yoki parol noto‘g‘ri');
+    }
+
+    // Bind legacy accounts without preferredLang on first sign-in using the language chosen at login
+    if (!parseBackendLanguage(userRecord.preferredLang)) {
+      const boundLang = normalizeBackendLanguage(input?.preferredLang, 'uz');
+      const updated = await this.db.updateById(userRecord.id, { preferredLang: boundLang });
+      if (updated) {
+        userRecord = updated;
+      } else {
+        userRecord = { ...userRecord, preferredLang: boundLang };
+      }
     }
 
     const publicUser = sanitizeUser(userRecord);
@@ -301,11 +318,21 @@ export class AuthService implements OnModuleInit {
     email?: unknown;
     password?: unknown;
     phone?: unknown;
+    preferredLang?: unknown;
   }): Promise<{ accessToken: string; user: PublicUserRecord }> {
     const rawName = typeof input?.name === 'string' ? input.name.trim() : '';
     const rawEmail = typeof input?.email === 'string' ? input.email.trim().toLowerCase() : '';
     const rawPassword = typeof input?.password === 'string' ? input.password : '';
     const normalizedPhone = validateAndNormalizeOptionalPhone(input?.phone);
+    if (
+      input?.preferredLang !== undefined &&
+      input?.preferredLang !== null &&
+      input?.preferredLang !== '' &&
+      !parseBackendLanguage(input.preferredLang)
+    ) {
+      throw new BadRequestException('Qo‘llab-quvvatlanadigan tilni tanlang (uz, ru, en, kaa)');
+    }
+    const preferredLang = normalizeBackendLanguage(input?.preferredLang, 'uz');
 
     if (!rawName || rawName.length < 2 || rawName.length > 100) {
       throw new BadRequestException('To‘liq ism kamida 2 ta belgidan iborat bo‘lishi kerak');
@@ -335,6 +362,7 @@ export class AuthService implements OnModuleInit {
       role: 'parent',
       avatar: getDefaultAvatarForRole('parent'),
       status: 'active',
+      preferredLang,
       phone: normalizedPhone,
       organization: '',
       createdAt: new Date().toISOString().slice(0, 10),
@@ -499,12 +527,23 @@ export class AuthService implements OnModuleInit {
   async verifyEmailLoginCode(input: {
     email?: unknown;
     code?: unknown;
+    preferredLang?: unknown;
   }): Promise<{ accessToken: string; user: PublicUserRecord }> {
-    const userRecord = await this.verifyAndConsumeAuthCode(
+    let userRecord = await this.verifyAndConsumeAuthCode(
       input?.email,
       input?.code,
       'email_login'
     );
+
+    if (!parseBackendLanguage(userRecord.preferredLang)) {
+      const boundLang = normalizeBackendLanguage(input?.preferredLang, 'uz');
+      const updated = await this.db.updateById(userRecord.id, { preferredLang: boundLang });
+      if (updated) {
+        userRecord = updated;
+      } else {
+        userRecord = { ...userRecord, preferredLang: boundLang };
+      }
+    }
 
     const publicUser = sanitizeUser(userRecord);
     const accessToken = signAccessToken({

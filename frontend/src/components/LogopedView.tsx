@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   StudentProfile,
   DiagnosticArea,
@@ -10,6 +10,7 @@ import {
   User,
   StudentActivityEvent,
   UserProgress,
+  ChatGroupSummary,
 } from '../types';
 import { INITIAL_STUDENTS } from '../data/studentsData';
 import { getDiagnosticAreasMeta, getTargetSoundsMeta } from '../data/contentRegistry';
@@ -25,8 +26,12 @@ import { StudentLiveActivityFeed, formatActivityClock } from './StudentLiveActiv
 import {
   createStudentAssignmentApi,
   createUserAccountApi,
+  fetchChatGroupsApi,
+  getInMemoryAccessToken,
   TeacherStudentOverview,
 } from '../services/authApi';
+import { realtimeClient } from '../services/realtimeClient';
+import { LogopedGroupsPanel } from './LogopedGroupsPanel';
 import {
   UserCheck,
   Search,
@@ -88,6 +93,7 @@ const LOGOPED_COPY: Record<AppLanguage, {
   tabAssign: string;
   tabMessage: string;
   tabParents: string;
+  tabGroups: string;
   tabRecs: string;
   tabCard: string;
   mobSixSounds: string;
@@ -163,6 +169,7 @@ const LOGOPED_COPY: Record<AppLanguage, {
     tabAssign: 'Topshiriq berish',
     tabMessage: 'Ota-onaga xabar',
     tabParents: 'Ota-onalar',
+    tabGroups: 'Guruhlar',
     tabRecs: 'Tavsiyalar',
     tabCard: 'Karta',
     mobSixSounds: '6 tovush',
@@ -238,6 +245,7 @@ const LOGOPED_COPY: Record<AppLanguage, {
     tabAssign: 'Назначить задание',
     tabMessage: 'Сообщение родителю',
     tabParents: 'Родители',
+    tabGroups: 'Группы',
     tabRecs: 'Рекомендации',
     tabCard: 'Карта',
     mobSixSounds: '6 звуков',
@@ -313,6 +321,7 @@ const LOGOPED_COPY: Record<AppLanguage, {
     tabAssign: 'Assign Homework',
     tabMessage: 'Message Parent',
     tabParents: 'Parents',
+    tabGroups: 'Groups',
     tabRecs: 'Recommendations',
     tabCard: 'Report Card',
     mobSixSounds: '6 Sounds',
@@ -388,6 +397,7 @@ const LOGOPED_COPY: Record<AppLanguage, {
     tabAssign: 'Тапсырма бериў',
     tabMessage: 'Ата-анаға хабар',
     tabParents: 'Ата-аналар',
+    tabGroups: 'Топарлар',
     tabRecs: 'Усыныслар',
     tabCard: 'Карта',
     mobSixSounds: '6 сес',
@@ -443,6 +453,7 @@ const LOGOPED_COPY: Record<AppLanguage, {
 
 interface LogopedViewProps {
   onNavigate: (view: ViewMode) => void;
+  onOpenGroupChat?: (groupId: string) => void;
   onAddAssignment?: (assignment: Assignment) => void;
   onSendNotification?: (notif: NotificationItem) => void;
   currentUser?: User;
@@ -459,6 +470,7 @@ interface LogopedViewProps {
 
 export const LogopedView: React.FC<LogopedViewProps> = ({
   onNavigate,
+  onOpenGroupChat,
   onAddAssignment,
   onSendNotification,
   currentUser,
@@ -483,8 +495,45 @@ export const LogopedView: React.FC<LogopedViewProps> = ({
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<
-    'faollik' | 'tahlil' | 'talaffuz' | 'topshiriq' | 'xabar' | 'ota_onalar' | 'tavsiyalar' | 'hujjat'
+    'faollik' | 'tahlil' | 'talaffuz' | 'topshiriq' | 'xabar' | 'ota_onalar' | 'guruhlar' | 'tavsiyalar' | 'hujjat'
   >('faollik');
+  const [teacherGroups, setTeacherGroups] = useState<ChatGroupSummary[]>([]);
+  const [isLoadingGroups, setIsLoadingGroups] = useState(false);
+
+  const loadTeacherGroups = useCallback(async (silent = false) => {
+    if (!getInMemoryAccessToken()) return;
+    if (!silent) setIsLoadingGroups(true);
+    try {
+      const res = await fetchChatGroupsApi();
+      setTeacherGroups(res.groups || []);
+    } catch {
+      // non-fatal
+    } finally {
+      if (!silent) setIsLoadingGroups(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadTeacherGroups(false);
+    const unsub = realtimeClient.subscribe((event) => {
+      if (
+        event.type === 'group:created' ||
+        event.type === 'group:updated' ||
+        event.type === 'group:member_changed' ||
+        event.type === 'group:message' ||
+        event.type === 'group:deleted'
+      ) {
+        loadTeacherGroups(true);
+      }
+    });
+    return unsub;
+  }, [loadTeacherGroups]);
+
+  const totalGroupUnread = useMemo(
+    () => teacherGroups.reduce((sum, g) => sum + (g.unreadCount || 0), 0),
+    [teacherGroups]
+  );
+
   const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
@@ -983,8 +1032,21 @@ export const LogopedView: React.FC<LogopedViewProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab('guruhlar')}
+            className="flex items-center justify-center gap-1.5 min-h-[40px] bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer shadow-xs whitespace-nowrap tabular-nums"
+          >
+            <Users className="w-4 h-4 shrink-0" />
+            <span className="truncate">{copy.tabGroups} ({teacherGroups.length})</span>
+            {totalGroupUnread > 0 && (
+              <span className="px-1.5 py-0.2 rounded-md bg-rose-500 text-white text-[10px] font-bold">
+                {totalGroupUnread}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('ota_onalar')}
-            className="flex items-center justify-center gap-1.5 min-h-[40px] bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer shadow-xs whitespace-nowrap"
+            className="flex items-center justify-center gap-1.5 min-h-[40px] bg-emerald-600/70 hover:bg-emerald-600 text-white font-bold px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer border border-emerald-400/40 whitespace-nowrap"
           >
             <Users className="w-4 h-4 shrink-0" />
             <span className="truncate">{copy.parentsBtn} ({parentUsers.length})</span>
@@ -1374,6 +1436,24 @@ export const LogopedView: React.FC<LogopedViewProps> = ({
               >
                 <MessageSquare className="w-4 h-4 shrink-0" />
                 {copy.tabMessage}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('guruhlar')}
+                className={`pb-2.5 px-1 min-h-[40px] text-xs font-bold flex items-center gap-1.5 border-b-2 whitespace-nowrap shrink-0 tabular-nums transition-all cursor-pointer ${
+                  activeTab === 'guruhlar'
+                    ? 'border-emerald-600 text-emerald-800'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Users className="w-4 h-4 shrink-0" />
+                <span>{copy.tabGroups} ({teacherGroups.length})</span>
+                {totalGroupUnread > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-md bg-rose-600 text-white text-[10px] font-bold">
+                    {totalGroupUnread}
+                  </span>
+                )}
               </button>
 
               <button
@@ -2093,6 +2173,33 @@ export const LogopedView: React.FC<LogopedViewProps> = ({
                 </div>
               )}
             </div>
+          )}
+
+          {/* DEDICATED GROUPS TAB WITH GRADE TAG SELECTOR & STATUS FILTERS */}
+          {activeTab === 'guruhlar' && (
+            <LogopedGroupsPanel
+              lang={lang}
+              groups={teacherGroups}
+              isLoading={isLoadingGroups}
+              onRefresh={() => loadTeacherGroups(false)}
+              onGroupUpdated={(updated) => {
+                setTeacherGroups((prev) =>
+                  prev.map((g) => (g.id === updated.id ? updated : g))
+                );
+              }}
+              onGroupCreated={(created) => {
+                setTeacherGroups((prev) =>
+                  prev.some((g) => g.id === created.id) ? prev : [created, ...prev]
+                );
+              }}
+              onOpenGroupChat={(groupId) => {
+                if (onOpenGroupChat) {
+                  onOpenGroupChat(groupId);
+                } else {
+                  onNavigate('chat');
+                }
+              }}
+            />
           )}
 
         </div>

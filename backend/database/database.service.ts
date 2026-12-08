@@ -11,6 +11,7 @@ import {
   BackendUserRole,
   StoredUserRecord,
   getUserMongooseModel,
+  parseBackendLanguage,
 } from './user.schema.ts';
 import {
   StoredAssignmentRecord,
@@ -34,6 +35,17 @@ import {
   getChatReadStateMongooseModel,
   getHomeworkSubmissionMongooseModel,
 } from './collaboration.schema.ts';
+import {
+  GroupAudienceType,
+  GroupAvatarColor,
+  GroupGradeLevel,
+  StoredChatGroupRecord,
+  StoredGroupChatMessageRecord,
+  StoredGroupChatReadStateRecord,
+  getChatGroupMongooseModel,
+  getGroupChatMessageMongooseModel,
+  getGroupChatReadStateMongooseModel,
+} from './group-chat.schema.ts';
 
 export type DatabaseMode = 'mongodb' | 'local-fallback';
 
@@ -48,6 +60,9 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private homeworkSubModel: Model<any> | null = null;
   private chatMsgModel: Model<any> | null = null;
   private chatReadStateModel: Model<any> | null = null;
+  private chatGroupModel: Model<any> | null = null;
+  private groupMsgModel: Model<any> | null = null;
+  private groupReadStateModel: Model<any> | null = null;
 
   private localUsers: StoredUserRecord[] = [];
   private localProgressMap: Record<string, StoredStudentProgressRecord> = {};
@@ -57,6 +72,9 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private localHomeworkSubs: StoredHomeworkSubmissionRecord[] = [];
   private localChatMsgs: StoredChatMessageRecord[] = [];
   private localChatReadStates: Record<string, StoredChatReadStateRecord> = {};
+  private localChatGroups: StoredChatGroupRecord[] = [];
+  private localGroupMsgs: StoredGroupChatMessageRecord[] = [];
+  private localGroupReadStates: Record<string, StoredGroupChatReadStateRecord> = {};
 
   private readonly dataDir: string;
   private readonly fallbackFilePath: string;
@@ -67,6 +85,9 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private readonly homeworkSubsFallbackFilePath: string;
   private readonly chatMsgsFallbackFilePath: string;
   private readonly chatReadStatesFallbackFilePath: string;
+  private readonly chatGroupsFallbackFilePath: string;
+  private readonly groupMsgsFallbackFilePath: string;
+  private readonly groupReadStatesFallbackFilePath: string;
 
   constructor() {
     this.dataDir = path.resolve(process.cwd(), '.data');
@@ -78,6 +99,9 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     this.homeworkSubsFallbackFilePath = path.resolve(this.dataDir, 'notiq-homework-submissions.json');
     this.chatMsgsFallbackFilePath = path.resolve(this.dataDir, 'notiq-chat-messages.json');
     this.chatReadStatesFallbackFilePath = path.resolve(this.dataDir, 'notiq-chat-read-states.json');
+    this.chatGroupsFallbackFilePath = path.resolve(this.dataDir, 'notiq-chat-groups.json');
+    this.groupMsgsFallbackFilePath = path.resolve(this.dataDir, 'notiq-group-messages.json');
+    this.groupReadStatesFallbackFilePath = path.resolve(this.dataDir, 'notiq-group-read-states.json');
   }
 
   async onModuleInit(): Promise<void> {
@@ -97,6 +121,9 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         this.homeworkSubModel = getHomeworkSubmissionMongooseModel();
         this.chatMsgModel = getChatMessageMongooseModel();
         this.chatReadStateModel = getChatReadStateMongooseModel();
+        this.chatGroupModel = getChatGroupMongooseModel();
+        this.groupMsgModel = getGroupChatMessageMongooseModel();
+        this.groupReadStateModel = getGroupChatReadStateMongooseModel();
         this.mode = 'mongodb';
         console.log('[NestJS Database] Connected to MongoDB via MONGODB_URI.');
         return;
@@ -258,6 +285,55 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       console.warn('[NestJS Database] Failed to load local chat read states store:', err);
       this.localChatReadStates = {};
     }
+
+    try {
+      if (fs.existsSync(this.chatGroupsFallbackFilePath)) {
+        const raw = fs.readFileSync(this.chatGroupsFallbackFilePath, 'utf8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          this.localChatGroups = parsed
+            .filter(
+              (g): g is StoredChatGroupRecord =>
+                Boolean(g && typeof g.id === 'string' && typeof g.name === 'string')
+            )
+            .map((g) => this.normalizeChatGroupDoc(g));
+        }
+      }
+    } catch (err) {
+      console.warn('[NestJS Database] Failed to load local chat groups store:', err);
+      this.localChatGroups = [];
+    }
+
+    try {
+      if (fs.existsSync(this.groupMsgsFallbackFilePath)) {
+        const raw = fs.readFileSync(this.groupMsgsFallbackFilePath, 'utf8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          this.localGroupMsgs = parsed
+            .filter(
+              (m): m is StoredGroupChatMessageRecord =>
+                Boolean(m && typeof m.id === 'string' && typeof m.groupId === 'string')
+            )
+            .map((m) => this.normalizeGroupMsgDoc(m));
+        }
+      }
+    } catch (err) {
+      console.warn('[NestJS Database] Failed to load local group messages store:', err);
+      this.localGroupMsgs = [];
+    }
+
+    try {
+      if (fs.existsSync(this.groupReadStatesFallbackFilePath)) {
+        const raw = fs.readFileSync(this.groupReadStatesFallbackFilePath, 'utf8');
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          this.localGroupReadStates = parsed as Record<string, StoredGroupChatReadStateRecord>;
+        }
+      }
+    } catch (err) {
+      console.warn('[NestJS Database] Failed to load local group read states store:', err);
+      this.localGroupReadStates = {};
+    }
   }
 
   private ensureDataDir(): void {
@@ -370,6 +446,45 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private persistLocalChatGroups(): void {
+    try {
+      this.ensureDataDir();
+      fs.writeFileSync(
+        this.chatGroupsFallbackFilePath,
+        JSON.stringify(this.localChatGroups, null, 2),
+        'utf8'
+      );
+    } catch (err) {
+      console.warn('[NestJS Database] Failed to persist local chat groups store:', err);
+    }
+  }
+
+  private persistLocalGroupMsgs(): void {
+    try {
+      this.ensureDataDir();
+      fs.writeFileSync(
+        this.groupMsgsFallbackFilePath,
+        JSON.stringify(this.localGroupMsgs.slice(-2000), null, 2),
+        'utf8'
+      );
+    } catch (err) {
+      console.warn('[NestJS Database] Failed to persist local group messages store:', err);
+    }
+  }
+
+  private persistLocalGroupReadStates(): void {
+    try {
+      this.ensureDataDir();
+      fs.writeFileSync(
+        this.groupReadStatesFallbackFilePath,
+        JSON.stringify(this.localGroupReadStates, null, 2),
+        'utf8'
+      );
+    } catch (err) {
+      console.warn('[NestJS Database] Failed to persist local group read states store:', err);
+    }
+  }
+
   private normalizeDoc(doc: any): StoredUserRecord {
     const obj = typeof doc?.toObject === 'function' ? doc.toObject() : doc;
     return {
@@ -380,6 +495,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       role: obj.role as BackendUserRole,
       avatar: String(obj.avatar || '👦'),
       status: obj.status === 'inactive' ? 'inactive' : 'active',
+      preferredLang: parseBackendLanguage(obj.preferredLang),
       phone: obj.phone ? String(obj.phone) : '',
       organization: obj.organization ? String(obj.organization) : '',
       createdAt: String(obj.createdAt || new Date().toISOString().slice(0, 10)),
@@ -497,6 +613,84 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       userId: String(obj.userId),
       studentId: String(obj.studentId),
       channel: obj.channel === 'teacher_student' ? 'teacher_student' : 'teacher_parent',
+      lastReadAt: String(obj.lastReadAt || new Date(0).toISOString()),
+    };
+  }
+
+  private normalizeChatGroupDoc(doc: any): StoredChatGroupRecord {
+    const obj = typeof doc?.toObject === 'function' ? doc.toObject() : doc;
+    const rawAudience = String(obj.audienceType || 'mixed');
+    const audienceType: GroupAudienceType =
+      rawAudience === 'students' || rawAudience === 'parents' ? rawAudience : 'mixed';
+    const validColors: GroupAvatarColor[] = [
+      'indigo',
+      'emerald',
+      'amber',
+      'rose',
+      'sky',
+      'violet',
+      'teal',
+      'orange',
+    ];
+    const rawColor = String(obj.avatarColor || '');
+    const avatarColor = validColors.includes(rawColor as GroupAvatarColor)
+      ? (rawColor as GroupAvatarColor)
+      : undefined;
+    const validGrades: GroupGradeLevel[] = [
+      'preschool',
+      '1-sinf',
+      '2-sinf',
+      '3-sinf',
+      '4-sinf',
+      'mixed',
+    ];
+    const rawGrade = String(obj.grade || 'mixed');
+    const grade: GroupGradeLevel = validGrades.includes(rawGrade as GroupGradeLevel)
+      ? (rawGrade as GroupGradeLevel)
+      : 'mixed';
+    return {
+      id: String(obj.id),
+      name: String(obj.name || ''),
+      description: String(obj.description || ''),
+      avatarEmoji: String(obj.avatarEmoji || '👥'),
+      ...(avatarColor ? { avatarColor } : {}),
+      audienceType,
+      grade,
+      isArchived: Boolean(obj.isArchived),
+      createdById: String(obj.createdById || ''),
+      adminIds: Array.isArray(obj.adminIds) ? Array.from(new Set(obj.adminIds.map(String))) : [],
+      memberIds: Array.isArray(obj.memberIds) ? Array.from(new Set(obj.memberIds.map(String))) : [],
+      inviteCode: String(obj.inviteCode || ''),
+      onlyAdminsCanPost: Boolean(obj.onlyAdminsCanPost),
+      createdAt: String(obj.createdAt || new Date().toISOString()),
+      updatedAt: String(obj.updatedAt || obj.createdAt || new Date().toISOString()),
+    };
+  }
+
+  private normalizeGroupMsgDoc(doc: any): StoredGroupChatMessageRecord {
+    const obj = typeof doc?.toObject === 'function' ? doc.toObject() : doc;
+    return {
+      id: String(obj.id),
+      groupId: String(obj.groupId),
+      kind: obj.kind === 'system' ? 'system' : 'user',
+      senderId: String(obj.senderId || ''),
+      senderRole: obj.senderRole as BackendUserRole,
+      senderName: String(obj.senderName || ''),
+      text: String(obj.text || ''),
+      stickerId: obj.stickerId ? String(obj.stickerId) : undefined,
+      stickerEmoji: obj.stickerEmoji ? String(obj.stickerEmoji) : undefined,
+      audioDataUrl: obj.audioDataUrl ? String(obj.audioDataUrl) : undefined,
+      durationSec: typeof obj.durationSec === 'number' ? obj.durationSec : undefined,
+      createdAt: String(obj.createdAt || new Date().toISOString()),
+    };
+  }
+
+  private normalizeGroupReadStateDoc(doc: any): StoredGroupChatReadStateRecord {
+    const obj = typeof doc?.toObject === 'function' ? doc.toObject() : doc;
+    return {
+      key: String(obj.key),
+      userId: String(obj.userId),
+      groupId: String(obj.groupId),
       lastReadAt: String(obj.lastReadAt || new Date(0).toISOString()),
     };
   }
@@ -1292,6 +1486,263 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
     this.localChatReadStates[key] = record;
     this.persistLocalChatReadStates();
+    return { ...record };
+  }
+
+  // ==================== GROUP CHATS ====================
+
+  async listChatGroupsForUser(
+    userId: string,
+    isSuperadmin: boolean = false
+  ): Promise<StoredChatGroupRecord[]> {
+    const cleanUserId = String(userId || '').trim();
+    if (!cleanUserId) return [];
+
+    if (this.mode === 'mongodb' && this.chatGroupModel) {
+      const query = isSuperadmin
+        ? {}
+        : {
+            $or: [
+              { memberIds: cleanUserId },
+              { adminIds: cleanUserId },
+              { createdById: cleanUserId },
+            ],
+          };
+      const docs = await this.chatGroupModel.find(query).sort({ updatedAt: -1 }).lean().exec();
+      return docs.map((d) => this.normalizeChatGroupDoc(d));
+    }
+
+    return this.localChatGroups
+      .filter(
+        (g) =>
+          isSuperadmin ||
+          g.memberIds.includes(cleanUserId) ||
+          g.adminIds.includes(cleanUserId) ||
+          g.createdById === cleanUserId
+      )
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .map((g) => ({
+        ...g,
+        adminIds: [...g.adminIds],
+        memberIds: [...g.memberIds],
+      }));
+  }
+
+  async findChatGroupById(groupId: string): Promise<StoredChatGroupRecord | null> {
+    const cleanId = String(groupId || '').trim();
+    if (!cleanId) return null;
+
+    if (this.mode === 'mongodb' && this.chatGroupModel) {
+      const doc = await this.chatGroupModel.findOne({ id: cleanId }).lean().exec();
+      return doc ? this.normalizeChatGroupDoc(doc) : null;
+    }
+
+    const found = this.localChatGroups.find((g) => g.id === cleanId);
+    return found
+      ? { ...found, adminIds: [...found.adminIds], memberIds: [...found.memberIds] }
+      : null;
+  }
+
+  async findChatGroupByInviteCode(inviteCode: string): Promise<StoredChatGroupRecord | null> {
+    const cleanCode = String(inviteCode || '').trim().toUpperCase();
+    if (!cleanCode) return null;
+
+    if (this.mode === 'mongodb' && this.chatGroupModel) {
+      const doc = await this.chatGroupModel.findOne({ inviteCode: cleanCode }).lean().exec();
+      return doc ? this.normalizeChatGroupDoc(doc) : null;
+    }
+
+    const found = this.localChatGroups.find((g) => g.inviteCode.toUpperCase() === cleanCode);
+    return found
+      ? { ...found, adminIds: [...found.adminIds], memberIds: [...found.memberIds] }
+      : null;
+  }
+
+  async createChatGroup(record: StoredChatGroupRecord): Promise<StoredChatGroupRecord> {
+    const normalized = this.normalizeChatGroupDoc(record);
+    if (this.mode === 'mongodb' && this.chatGroupModel) {
+      const created = await this.chatGroupModel.create(normalized);
+      return this.normalizeChatGroupDoc(created);
+    }
+
+    this.localChatGroups = [normalized, ...this.localChatGroups];
+    this.persistLocalChatGroups();
+    return {
+      ...normalized,
+      adminIds: [...normalized.adminIds],
+      memberIds: [...normalized.memberIds],
+    };
+  }
+
+  async updateChatGroup(
+    groupId: string,
+    patch: Partial<StoredChatGroupRecord>
+  ): Promise<StoredChatGroupRecord | null> {
+    const cleanId = String(groupId || '').trim();
+    if (!cleanId) return null;
+
+    const safePatch: Partial<StoredChatGroupRecord> = {
+      ...patch,
+      updatedAt: patch.updatedAt || new Date().toISOString(),
+    };
+    delete (safePatch as any).id;
+
+    if (this.mode === 'mongodb' && this.chatGroupModel) {
+      const updated = await this.chatGroupModel
+        .findOneAndUpdate({ id: cleanId }, { $set: safePatch }, { new: true })
+        .lean()
+        .exec();
+      return updated ? this.normalizeChatGroupDoc(updated) : null;
+    }
+
+    const idx = this.localChatGroups.findIndex((g) => g.id === cleanId);
+    if (idx < 0) return null;
+
+    const merged = this.normalizeChatGroupDoc({
+      ...this.localChatGroups[idx],
+      ...safePatch,
+      id: cleanId,
+    });
+    this.localChatGroups[idx] = merged;
+    this.persistLocalChatGroups();
+    return {
+      ...merged,
+      adminIds: [...merged.adminIds],
+      memberIds: [...merged.memberIds],
+    };
+  }
+
+  async deleteChatGroup(groupId: string): Promise<boolean> {
+    const cleanId = String(groupId || '').trim();
+    if (!cleanId) return false;
+
+    if (this.mode === 'mongodb' && this.chatGroupModel) {
+      const res = await this.chatGroupModel.deleteOne({ id: cleanId }).exec();
+      if (this.groupMsgModel) {
+        await this.groupMsgModel.deleteMany({ groupId: cleanId }).exec();
+      }
+      if (this.groupReadStateModel) {
+        await this.groupReadStateModel.deleteMany({ groupId: cleanId }).exec();
+      }
+      return (res.deletedCount || 0) > 0;
+    }
+
+    const prevLen = this.localChatGroups.length;
+    this.localChatGroups = this.localChatGroups.filter((g) => g.id !== cleanId);
+    if (this.localChatGroups.length === prevLen) return false;
+
+    this.localGroupMsgs = this.localGroupMsgs.filter((m) => m.groupId !== cleanId);
+    for (const key of Object.keys(this.localGroupReadStates)) {
+      if (this.localGroupReadStates[key]?.groupId === cleanId) {
+        delete this.localGroupReadStates[key];
+      }
+    }
+    this.persistLocalChatGroups();
+    this.persistLocalGroupMsgs();
+    this.persistLocalGroupReadStates();
+    return true;
+  }
+
+  async listGroupMessages(
+    groupId: string,
+    limit: number = 150
+  ): Promise<StoredGroupChatMessageRecord[]> {
+    const cleanId = String(groupId || '').trim();
+    if (!cleanId) return [];
+    const safeLimit = Math.max(1, Math.min(250, limit));
+
+    if (this.mode === 'mongodb' && this.groupMsgModel) {
+      const docs = await this.groupMsgModel
+        .find({ groupId: cleanId })
+        .sort({ createdAt: -1 })
+        .limit(safeLimit)
+        .lean()
+        .exec();
+      return docs.map((d) => this.normalizeGroupMsgDoc(d)).reverse();
+    }
+
+    return this.localGroupMsgs
+      .filter((m) => m.groupId === cleanId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .slice(-safeLimit)
+      .map((m) => ({ ...m }));
+  }
+
+  async listGroupMessagesForGroups(groupIds: string[]): Promise<StoredGroupChatMessageRecord[]> {
+    const cleanIds = Array.from(
+      new Set(groupIds.map((id) => String(id || '').trim()).filter(Boolean))
+    );
+    if (cleanIds.length === 0) return [];
+
+    if (this.mode === 'mongodb' && this.groupMsgModel) {
+      const docs = await this.groupMsgModel
+        .find({ groupId: { $in: cleanIds } })
+        .sort({ createdAt: 1 })
+        .lean()
+        .exec();
+      return docs.map((d) => this.normalizeGroupMsgDoc(d));
+    }
+
+    const idSet = new Set(cleanIds);
+    return this.localGroupMsgs
+      .filter((m) => idSet.has(m.groupId))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .map((m) => ({ ...m }));
+  }
+
+  async addGroupMessage(
+    record: StoredGroupChatMessageRecord
+  ): Promise<StoredGroupChatMessageRecord> {
+    const normalized = this.normalizeGroupMsgDoc(record);
+    if (this.mode === 'mongodb' && this.groupMsgModel) {
+      const created = await this.groupMsgModel.create(normalized);
+      return this.normalizeGroupMsgDoc(created);
+    }
+
+    this.localGroupMsgs = [...this.localGroupMsgs, normalized].slice(-2000);
+    this.persistLocalGroupMsgs();
+    return { ...normalized };
+  }
+
+  async listGroupReadStatesForUser(userId: string): Promise<StoredGroupChatReadStateRecord[]> {
+    const cleanUserId = String(userId || '').trim();
+    if (!cleanUserId) return [];
+
+    if (this.mode === 'mongodb' && this.groupReadStateModel) {
+      const docs = await this.groupReadStateModel.find({ userId: cleanUserId }).lean().exec();
+      return docs.map((d) => this.normalizeGroupReadStateDoc(d));
+    }
+
+    return Object.values(this.localGroupReadStates)
+      .filter((r) => r.userId === cleanUserId)
+      .map((r) => ({ ...r }));
+  }
+
+  async upsertGroupReadState(
+    userId: string,
+    groupId: string,
+    lastReadAt: string = new Date().toISOString()
+  ): Promise<StoredGroupChatReadStateRecord> {
+    const cleanUser = String(userId || '').trim();
+    const cleanGroup = String(groupId || '').trim();
+    const key = `${cleanUser}::${cleanGroup}`;
+    const record: StoredGroupChatReadStateRecord = {
+      key,
+      userId: cleanUser,
+      groupId: cleanGroup,
+      lastReadAt,
+    };
+
+    if (this.mode === 'mongodb' && this.groupReadStateModel) {
+      const updated = await this.groupReadStateModel
+        .findOneAndUpdate({ key }, { $set: record }, { upsert: true, new: true })
+        .lean()
+        .exec();
+      return this.normalizeGroupReadStateDoc(updated);
+    }
+
+    this.localGroupReadStates[key] = record;
+    this.persistLocalGroupReadStates();
     return { ...record };
   }
 }

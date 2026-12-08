@@ -29,7 +29,24 @@ import {
   Calendar,
   Heart,
 } from 'lucide-react';
-import confetti from 'canvas-confetti';
+import { fireStarConfettiBurst } from './ExerciseCelebrationOverlay';
+
+const MASTERY_STAR_BURST_PARTICLES = [
+  { id: 1, tx: -106, apexY: -84, dropY: 30, rot: -165, delayMs: 0, size: 18, color: '#fde047' },
+  { id: 2, tx: -60, apexY: -124, dropY: 36, rot: 155, delayMs: 24, size: 20, color: '#f59e0b' },
+  { id: 3, tx: 0, apexY: -136, dropY: 40, rot: -125, delayMs: 12, size: 17, color: '#ffffff' },
+  { id: 4, tx: 62, apexY: -122, dropY: 36, rot: 165, delayMs: 36, size: 20, color: '#fde047' },
+  { id: 5, tx: 108, apexY: -82, dropY: 30, rot: -175, delayMs: 20, size: 18, color: '#10b981' },
+  { id: 6, tx: -116, apexY: -38, dropY: 26, rot: 140, delayMs: 48, size: 15, color: '#38bdf8' },
+  { id: 7, tx: 116, apexY: -40, dropY: 26, rot: -145, delayMs: 56, size: 15, color: '#fbbf24' },
+];
+
+const MASTERY_ORBIT_GLINTS = [
+  { id: 1, className: 'top-2 left-3', delay: '0ms', size: 15 },
+  { id: 2, className: 'top-3 right-2', delay: '480ms', size: 17 },
+  { id: 3, className: 'bottom-6 left-2', delay: '920ms', size: 13 },
+  { id: 4, className: 'bottom-5 right-3', delay: '1340ms', size: 16 },
+];
 
 interface MasteryCongratsPayload {
   messageText: string;
@@ -354,6 +371,7 @@ export const NotiqUstasiModal: React.FC<NotiqUstasiModalProps> = ({
   } | null>(null);
   const [downloadingSound, setDownloadingSound] = useState<string | null>(null);
   const [downloadedAudioSound, setDownloadedAudioSound] = useState<string | null>(null);
+  const [replayBurstKey, setReplayBurstKey] = useState(0);
 
   const isOpenRef = useRef(isOpen);
   isOpenRef.current = isOpen;
@@ -737,45 +755,15 @@ export const NotiqUstasiModal: React.FC<NotiqUstasiModalProps> = ({
     const fanfareEndAt = Date.now() + FANFARE_DURATION_MS;
     void loadAndPlayGreeting({ delayUntilMs: fanfareEndAt, isAutoplay: true });
 
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setReplayBurstKey((prev) => prev + 1);
+    fireStarConfettiBurst('badge');
 
-    let timer1: number | undefined;
-    if (!prefersReducedMotion) {
-      const colors = ['#f59e0b', '#fde047', '#4f46e5', '#10b981', '#ffffff'];
-
-      confetti({
-        particleCount: 95,
-        spread: 85,
-        origin: { y: 0.62, x: 0.5 },
-        colors,
-        zIndex: 9999,
-      });
-
-      timer1 = window.setTimeout(() => {
-        confetti({
-          particleCount: 55,
-          angle: 60,
-          spread: 60,
-          origin: { x: 0.12, y: 0.7 },
-          colors,
-          zIndex: 9999,
-        });
-        confetti({
-          particleCount: 55,
-          angle: 120,
-          spread: 60,
-          origin: { x: 0.88, y: 0.7 },
-          colors,
-          zIndex: 9999,
-        });
-      }, 320);
-    }
+    const timer1 = window.setTimeout(() => {
+      fireStarConfettiBurst('level');
+    }, 280);
 
     return () => {
-      if (timer1 !== undefined) window.clearTimeout(timer1);
+      window.clearTimeout(timer1);
       clearPendingAudioWork();
     };
   }, [clearPendingAudioWork, isOpen, loadAndPlayGreeting, sound]);
@@ -1204,23 +1192,11 @@ export const NotiqUstasiModal: React.FC<NotiqUstasiModalProps> = ({
   const handleCelebrateAgain = () => {
     clearPendingAudioWork();
     setHistoryError(null);
+    setReplayBurstKey((prev) => prev + 1);
     audioManager.playFanfareSound();
     const fanfareEndAt = Date.now() + FANFARE_DURATION_MS;
     void loadAndPlayGreeting({ delayUntilMs: fanfareEndAt, isAutoplay: false });
-
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!prefersReducedMotion) {
-      confetti({
-        particleCount: 90,
-        spread: 90,
-        origin: { y: 0.58 },
-        colors: ['#f59e0b', '#fde047', '#4f46e5', '#10b981'],
-        zIndex: 9999,
-      });
-    }
+    fireStarConfettiBurst('badge');
   };
 
   const handleDownloadBadge = () => {
@@ -1392,8 +1368,51 @@ export const NotiqUstasiModal: React.FC<NotiqUstasiModalProps> = ({
               </g>
             </svg>
 
+            {/* Expanding golden halo, shockwave ring & flying star particles on reveal/replay */}
+            <div
+              key={`mastery-burst-${replayBurstKey}`}
+              aria-hidden="true"
+              className="absolute inset-0 flex items-center justify-center pointer-events-none"
+            >
+              <div className="w-48 h-48 rounded-full bg-radial from-amber-300/45 via-yellow-200/20 to-transparent animate-celebration-halo" />
+              <div className="absolute w-36 h-36 rounded-full border-2 border-amber-300/80 animate-celebration-ripple" />
+              {MASTERY_STAR_BURST_PARTICLES.map((p) => (
+                <span
+                  key={p.id}
+                  className="absolute animate-star-flight"
+                  style={
+                    {
+                      '--tx': `${p.tx}px`,
+                      '--apex-y': `${p.apexY}px`,
+                      '--drop-y': `${p.dropY}px`,
+                      '--rot': `${p.rot}deg`,
+                      '--delay': `${p.delayMs}ms`,
+                    } as React.CSSProperties
+                  }
+                >
+                  <svg width={p.size} height={p.size} viewBox="0 0 24 24" fill={p.color}>
+                    <path d="M12 2l2.92 6.26L22 9.27l-5 4.87L18.18 21 12 17.77 5.82 21 7 14.14l-5-4.87 7.08-1.01L12 2z" />
+                  </svg>
+                </span>
+              ))}
+            </div>
+
+            {/* Twinkling orbital golden star glints */}
+            {MASTERY_ORBIT_GLINTS.map((g) => (
+              <span
+                key={g.id}
+                aria-hidden="true"
+                className={`absolute pointer-events-none animate-star-twinkle ${g.className}`}
+                style={{ '--delay': g.delay } as React.CSSProperties}
+              >
+                <svg width={g.size} height={g.size} viewBox="0 0 24 24" fill="#fde047">
+                  <path d="M12 1l2.4 7.6L22 11l-7.6 2.4L12 21l-2.4-7.6L2 11l7.6-2.4L12 1z" />
+                </svg>
+              </span>
+            ))}
+
             {/* Dropping + floating sculpted medallion */}
-            <div className="relative z-10 w-44 h-44 animate-mastery-crest">
+            <div key={`crest-${replayBurstKey}`} className="relative z-10 w-44 h-44 animate-mastery-crest">
               <div className="relative w-full h-full animate-mastery-float overflow-hidden rounded-full">
                 <svg
                   viewBox="0 0 220 220"

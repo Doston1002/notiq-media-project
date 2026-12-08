@@ -10,6 +10,7 @@ import { UsersModule } from './users/users.module.ts';
 import { StudentsModule } from './students/students.module.ts';
 import { GeminiModule } from './gemini/gemini.module.ts';
 import { RealtimeModule } from './realtime/realtime.module.ts';
+import { GroupsModule } from './groups/groups.module.ts';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { RealtimeModule } from './realtime/realtime.module.ts';
     StudentsModule,
     GeminiModule,
     RealtimeModule,
+    GroupsModule,
   ],
 })
 export class AppModule {}

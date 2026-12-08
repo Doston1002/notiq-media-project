@@ -29,6 +29,7 @@ export interface User {
   role: UserRole;
   avatar: string;
   status: 'active' | 'inactive';
+  preferredLang?: 'uz' | 'ru' | 'en' | 'kaa';
   phone?: string;
   createdAt: string;
   // Relational mappings
@@ -136,6 +137,8 @@ export interface StarPathDailySnapshot {
   totalStars: number;          // 0..24
   exercisesDoneToday: number;  // count of passed/attempted exercises that day
   accuracy: number;            // 0..100
+  dailyAccuracySum?: number;   // sum of 0..100 scores recorded that day for true daily average
+  dailyCorrectCount?: number;  // count of successful voice evaluations that day
 }
 
 // Storytelling Module Data Structures
@@ -534,6 +537,92 @@ export interface ChatRoomSummary {
   lastMessageText: string;
   lastMessageAt: string | null;
   lastMessageSenderName?: string;
+}
+
+// Telegram-style Group Management & Group Chat
+export type GroupAudienceType = 'students' | 'parents' | 'mixed';
+export type GroupMessageKind = 'user' | 'system';
+export type GroupAvatarColor =
+  | 'indigo'
+  | 'emerald'
+  | 'amber'
+  | 'rose'
+  | 'sky'
+  | 'violet'
+  | 'teal'
+  | 'orange';
+
+export type GroupGradeLevel =
+  | 'preschool'
+  | '1-sinf'
+  | '2-sinf'
+  | '3-sinf'
+  | '4-sinf'
+  | 'mixed';
+
+export interface ChatGroupMember {
+  userId: string;
+  name: string;
+  role: UserRole;
+  avatar: string;
+  isAdmin: boolean;
+  isCreator: boolean;
+  online: boolean;
+  organization?: string;
+}
+
+export interface ChatGroupCandidate {
+  id: string;
+  name: string;
+  role: UserRole;
+  avatar: string;
+  organization?: string;
+  linkedStudentName?: string;
+  online: boolean;
+}
+
+export interface ChatGroupSummary {
+  id: string;
+  name: string;
+  description: string;
+  avatarEmoji: string;
+  avatarColor?: GroupAvatarColor;
+  audienceType: GroupAudienceType;
+  grade?: GroupGradeLevel;
+  isArchived?: boolean;
+  createdById: string;
+  createdByName: string;
+  adminIds: string[];
+  memberIds: string[];
+  members: ChatGroupMember[];
+  memberCount: number;
+  onlineCount: number;
+  isAdmin: boolean;
+  isCreator: boolean;
+  canSend: boolean;
+  onlyAdminsCanPost: boolean;
+  inviteCode?: string;
+  unreadCount: number;
+  lastMessageText: string;
+  lastMessageAt: string | null;
+  lastMessageSenderName?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GroupChatMessageRecord {
+  id: string;
+  groupId: string;
+  kind: GroupMessageKind;
+  senderId: string;
+  senderRole: UserRole;
+  senderName: string;
+  text: string;
+  stickerId?: string;
+  stickerEmoji?: string;
+  audioDataUrl?: string;
+  durationSec?: number;
+  createdAt: string;
 }
 
 // 14-Day Adaptive Personal AI Speech Therapy Plan

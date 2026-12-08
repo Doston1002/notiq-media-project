@@ -67,8 +67,8 @@ export class UsersController {
 
   @Get('teachers')
   @Roles('superadmin', 'teacher', 'parent')
-  async listActiveTeachers() {
-    const teachers = await this.usersService.listActiveTeachers();
+  async listActiveTeachers(@Req() req: AuthenticatedRequest) {
+    const teachers = await this.usersService.listActiveTeachers(req.user!);
     return { teachers };
   }
 
@@ -90,6 +90,7 @@ export class UsersController {
       password?: unknown;
       phone?: unknown;
       organization?: unknown;
+      preferredLang?: unknown;
       linkedStudentId?: unknown;
       linkedParentId?: unknown;
       assignedTeacherId?: unknown;
@@ -109,6 +110,16 @@ export class UsersController {
     return { user };
   }
 
+  @Patch(':id/language')
+  @Roles('superadmin')
+  async updateLanguage(
+    @Param('id') id: string,
+    @Body() body: { preferredLang?: unknown }
+  ) {
+    const user = await this.usersService.updateUserLanguage(id, body?.preferredLang);
+    return { user };
+  }
+
   @Delete(':id')
   @Roles('superadmin')
   async remove(
@@ -124,5 +135,21 @@ export class UsersController {
     @Body() body: { studentId?: unknown; teacherId?: unknown }
   ) {
     return this.usersService.linkStudentToTeacher(body || {});
+  }
+
+  @Post('link-students-teacher')
+  @Roles('superadmin')
+  async linkStudentsTeacher(
+    @Body() body: { studentIds?: unknown; teacherId?: unknown }
+  ) {
+    return this.usersService.linkStudentsToTeacher(body || {});
+  }
+
+  @Post('unlink-student-teacher')
+  @Roles('superadmin')
+  async unlinkStudentTeacher(
+    @Body() body: { studentId?: unknown; teacherId?: unknown }
+  ) {
+    return this.usersService.unlinkStudentFromTeacher(body || {});
   }
 }

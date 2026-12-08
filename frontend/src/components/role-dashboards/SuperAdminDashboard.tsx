@@ -5,7 +5,6 @@ import { User, UserRole, ViewMode, ResourceItem } from '../../types';
 import {
   createUserAccountApi,
   deleteUserApi,
-  linkStudentTeacherApi,
   toggleUserStatusApi,
 } from '../../services/authApi';
 import {
@@ -27,12 +26,14 @@ import {
   AlertCircle,
   Loader2,
   RefreshCw,
+  Globe,
 } from 'lucide-react';
 
-import { useAppLanguage } from '../../i18n';
+import { LANGUAGE_OPTIONS, getLanguageOption, useAppLanguage } from '../../i18n';
 import type { AppLanguage } from '../../i18n/types';
 import { getResourcesByLang, getTargetSoundsMeta } from '../../data/contentRegistry';
 import { CountryPhoneInput } from '../CountryPhoneInput';
+import { LogopedRelationsWorkspace } from './LogopedRelationsWorkspace';
 
 interface SuperAdminDashboardProps {
   users: User[];
@@ -317,8 +318,59 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
     parent: t('roles.parent'),
   };
 
+  const LANG_UI_COPY: Record<
+    AppLanguage,
+    {
+      allLanguages: string;
+      colLang: string;
+      speechLangLabel: string;
+      speechLangHint: string;
+      langFilterLabel: string;
+      matchingTeachersHint: (langName: string) => string;
+    }
+  > = {
+    uz: {
+      allLanguages: 'Barcha tillar',
+      colLang: 'Nutq tili',
+      speechLangLabel: 'Nutq va faoliyat tili:',
+      speechLangHint:
+        'Logoped va o‘quvchilar shu tilda ishlaydi; ota-onalar faqat o‘z tilidagi logopedlarni ko‘radi.',
+      langFilterLabel: 'Til bo‘yicha filtrlash',
+      matchingTeachersHint: (langName) => `Faqat ${langName} tilidagi logopedlar ko‘rsatilmoqda`,
+    },
+    ru: {
+      allLanguages: 'Все языки',
+      colLang: 'Язык речи',
+      speechLangLabel: 'Язык речи и работы:',
+      speechLangHint:
+        'Логопеды и ученики работают на этом языке; родители видят только логопедов своего языка.',
+      langFilterLabel: 'Фильтр по языку',
+      matchingTeachersHint: (langName) => `Показаны логопеды для языка: ${langName}`,
+    },
+    en: {
+      allLanguages: 'All languages',
+      colLang: 'Language',
+      speechLangLabel: 'Speech therapy language:',
+      speechLangHint:
+        'Therapists and students operate in this language; parents see only therapists matching their language.',
+      langFilterLabel: 'Filter by language',
+      matchingTeachersHint: (langName) => `Showing therapists matching ${langName}`,
+    },
+    kaa: {
+      allLanguages: 'Барлық тиллер',
+      colLang: 'Сөйлеў тили',
+      speechLangLabel: 'Сөйлеў ҳәм жумыс тили:',
+      speechLangHint:
+        'Логопедлер ҳәм оқыўшылар усы тилде ислейди; ата-аналар тек өз тилиндеги логопедлерди көреди.',
+      langFilterLabel: 'Тил бойынша фильтр',
+      matchingTeachersHint: (langName) => `Тек ${langName} тилиндеги логопедлер көрсетилмекте`,
+    },
+  };
+  const langCopy = LANG_UI_COPY[lang] || LANG_UI_COPY.uz;
+
   const [activeTab, setActiveTab] = useState<'users' | 'stats' | 'relations' | 'resources'>('users');
   const [roleFilter, setRoleFilter] = useState<string>('all');
+  const [langFilter, setLangFilter] = useState<'all' | AppLanguage>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -331,6 +383,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   const [showAddUserModal, setShowAddUserModal] = useState(false);
   const [newUserName, setNewUserName] = useState('');
   const [newUserRole, setNewUserRole] = useState<'teacher' | 'student' | 'superadmin'>('teacher');
+  const [newUserLang, setNewUserLang] = useState<AppLanguage>(lang);
   const [newUserEmail, setNewUserEmail] = useState('');
   const [newUserPassword, setNewUserPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
@@ -338,11 +391,6 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   const [newUserOrg, setNewUserOrg] = useState('');
   const [modalError, setModalError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
-
-  // Relation Linking State
-  const [selectedStudentId, setSelectedStudentId] = useState<string>('');
-  const [selectedTeacherId, setSelectedTeacherId] = useState<string>('');
-  const [isLinking, setIsLinking] = useState(false);
 
   // Derived counts
   const totalStudents = users.filter((u) => u.role === 'student').length;
@@ -400,6 +448,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   const resetModalForm = () => {
     setNewUserName('');
     setNewUserRole('teacher');
+    setNewUserLang(lang);
     setNewUserEmail('');
     setNewUserPassword('');
     setShowNewPassword(false);
@@ -430,6 +479,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       const created = await createUserAccountApi({
         name: newUserName.trim(),
         role: newUserRole,
+        preferredLang: newUserLang,
         email: newUserEmail.trim(),
         password: newUserPassword,
         phone: newUserPhone.trim(),
@@ -438,10 +488,13 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
       await onRefreshUsers();
       setShowAddUserModal(false);
       resetModalForm();
-      setActiveTab('users');
+      if (activeTab !== 'relations') {
+        setActiveTab('users');
+      }
+      const createdLangOpt = getLanguageOption(created.preferredLang || newUserLang);
       showNotice(
         'success',
-        `«${created.name}» (${ROLE_LABELS[created.role]}) yaratildi. Endi ${created.email} orqali o‘z roliga kirishi mumkin.`
+        `«${created.name}» (${ROLE_LABELS[created.role]} · ${createdLangOpt.nativeName}) yaratildi. Endi ${created.email} orqali o‘z roliga kirishi mumkin.`
       );
     } catch (err: any) {
       setModalError(err?.message || 'Foydalanuvchi yaratishda xatolik yuz berdi');
@@ -450,27 +503,12 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
     }
   };
 
-  const handleAssignStudent = async () => {
-    if (!selectedStudentId || !selectedTeacherId) {
-      showNotice('error', 'Iltimos, avval o‘quvchi va logopedni tanlang.');
-      return;
-    }
-    setIsLinking(true);
-    setFeedback(null);
-    try {
-      const { student, teacher } = await linkStudentTeacherApi(selectedStudentId, selectedTeacherId);
-      await onRefreshUsers();
-      showNotice('success', `${student.name} muvaffaqiyatli ${teacher.name} ga biriktirildi.`);
-      setSelectedStudentId('');
-    } catch (err: any) {
-      showNotice('error', err?.message || 'Biriktirishda xatolik yuz berdi');
-    } finally {
-      setIsLinking(false);
-    }
-  };
-
   const filteredUsers = users.filter((u) => {
     if (roleFilter !== 'all' && u.role !== roleFilter) return false;
+    if (langFilter !== 'all') {
+      const userLang: AppLanguage = u.preferredLang || 'uz';
+      if (userLang !== langFilter) return false;
+    }
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       return (
@@ -636,6 +674,47 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             </div>
           </div>
 
+          {/* Language Cohort Filter Bar */}
+          <div
+            role="group"
+            aria-label={langCopy.langFilterLabel}
+            className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100"
+          >
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 mr-1">
+              <Globe className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              <span>{langCopy.colLang}:</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setLangFilter('all')}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                langFilter === 'all'
+                  ? 'bg-amber-600 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {langCopy.allLanguages} ({users.length})
+            </button>
+            {LANGUAGE_OPTIONS.map((opt) => {
+              const count = users.filter((u) => (u.preferredLang || 'uz') === opt.code).length;
+              const active = langFilter === opt.code;
+              return (
+                <button
+                  key={opt.code}
+                  type="button"
+                  onClick={() => setLangFilter(opt.code)}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                    active
+                      ? 'bg-amber-600 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {opt.shortCode} · {opt.nativeName} ({count})
+                </button>
+              );
+            })}
+          </div>
+
           {/* Mobile & sm Card View (<md) — zero horizontal overflow */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:hidden">
             {filteredUsers.length === 0 ? (
@@ -681,7 +760,13 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 bg-white p-2.5 rounded-xl border border-slate-100">
+                    <div className="grid grid-cols-3 gap-2 text-[11px] text-slate-600 bg-white p-2.5 rounded-xl border border-slate-100">
+                      <div className="min-w-0">
+                        <span className="block text-[10px] text-slate-400 font-semibold">{langCopy.colLang}</span>
+                        <span className="font-bold text-slate-800 truncate block">
+                          {getLanguageOption(u.preferredLang || 'uz').shortCode} · {getLanguageOption(u.preferredLang || 'uz').nativeName}
+                        </span>
+                      </div>
                       <div className="min-w-0">
                         <span className="block text-[10px] text-slate-400 font-semibold">Telefon</span>
                         <span className="font-semibold tabular-nums truncate block">{u.phone || '—'}</span>
@@ -750,6 +835,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                 <tr>
                   <th className="p-2.5 lg:p-3">{copy.colUser}</th>
                   <th className="p-2.5 lg:p-3">{copy.colRole}</th>
+                  <th className="p-2.5 lg:p-3">{langCopy.colLang}</th>
                   <th className="p-2.5 lg:p-3">{copy.colPhone}</th>
                   <th className="p-2.5 lg:p-3 hidden lg:table-cell">{copy.colOrg}</th>
                   <th className="p-2.5 lg:p-3">{copy.colStatus}</th>
@@ -759,7 +845,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
               <tbody className="divide-y divide-slate-100">
                 {filteredUsers.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-8 text-center text-slate-500">
+                    <td colSpan={7} className="p-8 text-center text-slate-500">
                       {copy.noUsersFound}
                     </td>
                   </tr>
@@ -767,6 +853,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                   filteredUsers.map((u) => {
                     const isSelf = u.id === currentUser.id;
                     const isBusy = busyUserId === u.id;
+                    const userLangOpt = getLanguageOption(u.preferredLang || 'uz');
                     return (
                       <tr key={u.id} className="hover:bg-slate-50/60 transition-colors">
                         <td className="p-2.5 lg:p-3">
@@ -803,6 +890,11 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                           >
                             {ROLE_LABELS[u.role]}
                           </span>
+                        </td>
+                        <td className="p-2.5 lg:p-3 text-slate-700 font-semibold whitespace-nowrap">
+                          <span className="font-extrabold text-amber-700">{userLangOpt.shortCode}</span>
+                          <span className="text-slate-400 mx-1">·</span>
+                          <span>{userLangOpt.nativeName}</span>
                         </td>
                         <td className="p-2.5 lg:p-3 text-slate-600 tabular-nums whitespace-nowrap">
                           {u.phone || '—'}
@@ -965,96 +1057,17 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
 
       {/* TAB 3: RELATIONAL LINKING */}
       {activeTab === 'relations' && (
-        <div className="bg-white p-4 sm:p-6 rounded-3xl border border-slate-200 shadow-xs space-y-5 sm:space-y-6">
-          <div>
-            <h3 className="font-display font-bold text-base text-slate-900">
-              {copy.linkHeading}
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {copy.linkSub}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4 max-w-2xl">
-            <div>
-              <label className="text-xs font-bold text-slate-700 block mb-1">
-                {copy.selectStudent}
-              </label>
-              <select
-                value={selectedStudentId}
-                onChange={(e) => setSelectedStudentId(e.target.value)}
-                className="w-full p-2.5 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800"
-              >
-                <option value="">{copy.chooseOption}</option>
-                {users
-                  .filter((u) => u.role === 'student')
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.email})
-                    </option>
-                  ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="text-xs font-bold text-slate-700 block mb-1">
-                {copy.selectTeacher}
-              </label>
-              <select
-                value={selectedTeacherId}
-                onChange={(e) => setSelectedTeacherId(e.target.value)}
-                className="w-full p-2.5 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800"
-              >
-                <option value="">{copy.chooseOption}</option>
-                {users
-                  .filter((u) => u.role === 'teacher')
-                  .map((teacherUser) => (
-                    <option key={teacherUser.id} value={teacherUser.id}>
-                      {teacherUser.name} ({teacherUser.email})
-                    </option>
-                  ))}
-              </select>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            disabled={isLinking}
-            onClick={handleAssignStudent}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 min-h-[42px] bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white font-bold text-xs rounded-xl transition-colors cursor-pointer shadow-xs"
-          >
-            {isLinking && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            <span>{copy.saveLink}</span>
-          </button>
-
-          <div className="pt-5 sm:pt-6 border-t border-slate-100">
-            <h4 className="font-bold text-sm text-slate-800 mb-3">{copy.currentLinks}</h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {users
-                .filter((u) => u.role === 'teacher')
-                .map((teacher) => (
-                  <div
-                    key={teacher.id}
-                    className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-xl shrink-0">{teacher.avatar}</span>
-                      <div className="min-w-0">
-                        <p className="font-bold text-xs text-slate-900 truncate">{teacher.name}</p>
-                        <p className="text-[11px] text-slate-500 truncate">{teacher.email}</p>
-                      </div>
-                    </div>
-                    <div className="text-xs pt-1">
-                      <span className="font-semibold text-slate-500">{copy.assignedStudentsLabel} </span>
-                      <span className="font-bold text-rose-600 tabular-nums">
-                        {(teacher.assignedStudentIds || []).length} {copy.peopleUnit}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-            </div>
-          </div>
-        </div>
+        <LogopedRelationsWorkspace
+          users={users}
+          onRefreshUsers={onRefreshUsers}
+          onNotice={showNotice}
+          onQuickAddTeacher={(defaultLang) => {
+            resetModalForm();
+            setNewUserRole('teacher');
+            setNewUserLang(defaultLang);
+            setShowAddUserModal(true);
+          }}
+        />
       )}
 
       {/* TAB 4: RESOURCES VIEW */}
@@ -1156,6 +1169,43 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                   <option value="student">O‘quvchi</option>
                   <option value="superadmin">SuperAdmin</option>
                 </select>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">
+                  {langCopy.speechLangLabel}
+                </label>
+                <div
+                  role="radiogroup"
+                  aria-label={langCopy.speechLangLabel}
+                  className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200"
+                >
+                  {LANGUAGE_OPTIONS.map((opt) => {
+                    const active = newUserLang === opt.code;
+                    return (
+                      <button
+                        key={opt.code}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setNewUserLang(opt.code)}
+                        className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                          active
+                            ? 'bg-white text-slate-900 shadow-xs border border-amber-300'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <span className="text-[11px] font-extrabold text-amber-700">
+                          {opt.shortCode}
+                        </span>
+                        <span className="truncate">{opt.nativeName}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
+                  {langCopy.speechLangHint}
+                </p>
               </div>
 
               <div>

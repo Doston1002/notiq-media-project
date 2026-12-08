@@ -7,6 +7,30 @@ import mongoose, { Schema, Model } from 'mongoose';
 
 export type BackendUserRole = 'superadmin' | 'teacher' | 'parent' | 'student';
 export type BackendUserStatus = 'active' | 'inactive';
+export type BackendUserLanguage = 'uz' | 'ru' | 'en' | 'kaa';
+
+export const SUPPORTED_USER_LANGUAGES: readonly BackendUserLanguage[] = [
+  'uz',
+  'ru',
+  'en',
+  'kaa',
+] as const;
+
+export function parseBackendLanguage(input: unknown): BackendUserLanguage | undefined {
+  if (typeof input !== 'string') return undefined;
+  const norm = input.trim().toLowerCase();
+  if (norm === 'uz' || norm === 'ru' || norm === 'en' || norm === 'kaa') {
+    return norm;
+  }
+  return undefined;
+}
+
+export function normalizeBackendLanguage(
+  input: unknown,
+  fallback: BackendUserLanguage = 'uz'
+): BackendUserLanguage {
+  return parseBackendLanguage(input) ?? fallback;
+}
 
 export interface StoredUserRecord {
   id: string;
@@ -16,6 +40,7 @@ export interface StoredUserRecord {
   role: BackendUserRole;
   avatar: string;
   status: BackendUserStatus;
+  preferredLang?: BackendUserLanguage;
   phone?: string;
   organization?: string;
   createdAt: string;
@@ -34,6 +59,7 @@ export interface PublicUserRecord {
   role: BackendUserRole;
   avatar: string;
   status: BackendUserStatus;
+  preferredLang?: BackendUserLanguage;
   phone?: string;
   organization?: string;
   createdAt: string;
@@ -59,6 +85,12 @@ export const UserMongooseSchema = new Schema(
     },
     avatar: { type: String, default: '👦' },
     status: { type: String, enum: ['active', 'inactive'], default: 'active' },
+    preferredLang: {
+      type: String,
+      enum: ['uz', 'ru', 'en', 'kaa'],
+      default: undefined,
+      index: true,
+    },
     phone: { type: String, default: '' },
     organization: { type: String, default: '' },
     createdAt: { type: String, required: true },
@@ -94,6 +126,7 @@ export function getDefaultAvatarForRole(role: BackendUserRole): string {
 }
 
 export function sanitizeUser(record: StoredUserRecord): PublicUserRecord {
+  const preferredLang = parseBackendLanguage(record.preferredLang);
   return {
     id: record.id,
     email: record.email,
@@ -101,6 +134,7 @@ export function sanitizeUser(record: StoredUserRecord): PublicUserRecord {
     role: record.role,
     avatar: record.avatar || getDefaultAvatarForRole(record.role),
     status: record.status || 'active',
+    preferredLang,
     phone: record.phone || undefined,
     organization: record.organization || undefined,
     createdAt: record.createdAt,

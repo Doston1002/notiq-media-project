@@ -27,6 +27,11 @@ export interface RealtimeOutboundEvent {
     | 'student:homework_reviewed'
     | 'student:chat_message'
     | 'student:presence'
+    | 'group:created'
+    | 'group:updated'
+    | 'group:member_changed'
+    | 'group:message'
+    | 'group:deleted'
     | 'pong';
   [key: string]: unknown;
 }
