@@ -27,6 +27,10 @@ import {
   resolveAppLanguage,
   resolveSpeechIntonation,
 } from './multilang-speech.util.ts';
+import {
+  isNonRetryableGeminiError,
+  toGeminiHttpException,
+} from './gemini-error.util.ts';
 
 interface MasteryCongratsCacheEntry {
   messageText: string;
@@ -167,7 +171,7 @@ export class GeminiService {
     const ai = this.getClient();
     let base64Audio: string | undefined;
     let ttsModelUsed = 'gemini-3.8-flash-lite-tts';
-    let lastErrMessage = '';
+    let lastErr: unknown = null;
 
     for (const candidateTtsModel of ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'] as const) {
       try {
@@ -213,17 +217,18 @@ export class GeminiService {
           `${candidateTtsModel} unavailable for /api/gemini/tts (${resolvedLang}):`,
           ttsErr?.status || ttsErr?.message || ttsErr
         );
-        lastErrMessage = String(ttsErr?.message || '');
+        lastErr = ttsErr;
+        if (isNonRetryableGeminiError(ttsErr)) {
+          break;
+        }
       }
     }
 
     if (!base64Audio) {
-      const isQuota = /429|RESOURCE_EXHAUSTED|quota/i.test(lastErrMessage);
-      throw new HttpException(
-        {
-          error: isQuota ? langErrCfg.quotaError : langErrCfg.ttsError,
-        },
-        isQuota ? HttpStatus.TOO_MANY_REQUESTS : HttpStatus.BAD_GATEWAY
+      throw toGeminiHttpException(
+        lastErr || new Error(langErrCfg.ttsError),
+        resolvedLang,
+        resolvedLocale
       );
     }
 
@@ -315,6 +320,9 @@ export class GeminiService {
       });
       generatedText = (textResponse.text || '').trim();
     } catch (primaryErr) {
+      if (isNonRetryableGeminiError(primaryErr)) {
+        throw primaryErr;
+      }
       console.warn(
         `gemini-4-hydrogen busy during mastery congrats (${resolvedLang}), falling back to gemini-3.1-flash-lite:`,
         primaryErr
@@ -381,6 +389,9 @@ export class GeminiService {
           ttsErr?.status || ttsErr?.message || ttsErr
         );
         ttsErrorMessage = String(ttsErr?.message || '');
+        if (isNonRetryableGeminiError(ttsErr)) {
+          break;
+        }
       }
     }
 
@@ -485,48 +496,20 @@ export class GeminiService {
     const cleanSound = typeof targetSound === 'string' ? targetSound.trim().slice(0, 12) : '';
     const cleanLevel = typeof levelTitle === 'string' ? levelTitle.trim().slice(0, 80) : '';
 
-    const initialConfig = getPronunciationEvalConfig({
-      lang: resolvedLang,
-      cleanTarget,
-      cleanSound,
-      cleanLevel,
-      rawTranscript: '',
-      noSpeechHeard: false,
-      acousticSummary,
-    });
-
-    const ai = this.getClient();
-    const transcribeResponse = await ai.models.generateContent({
-      model: 'gemini-3.5-transcribe',
-      contents: {
-        parts: [
-          {
-            inlineData: {
-              mimeType: typeof mimeType === 'string' && mimeType ? mimeType : 'audio/webm',
-              data: audioBase64,
-            },
-          },
-          { text: initialConfig.transcribePrompt },
-        ],
-      },
-    });
-
-    const rawTranscript = (transcribeResponse.text || '').trim();
-    const noSpeechHeard =
-      !rawTranscript ||
-      rawTranscript.toUpperCase() === initialConfig.noSpeechToken ||
-      rawTranscript.toUpperCase() === 'ESHITILMADI' ||
-      rawTranscript.toUpperCase() === 'UNHEARD';
-
     const evalCfg = getPronunciationEvalConfig({
       lang: resolvedLang,
       cleanTarget,
       cleanSound,
       cleanLevel,
-      rawTranscript,
-      noSpeechHeard,
+      rawTranscript: '(listen directly to the attached audio recording)',
+      noSpeechHeard: false,
       acousticSummary,
     });
+
+    const multimodalPrompt =
+      `${evalCfg.transcribePrompt}\n\n` +
+      `${evalCfg.evaluationPrompt}\n\n` +
+      `IMPORTANT: Listen directly to the attached audio clip first, transcribe strictly what the child spoke into the "transcript" field (use "" if no speech is heard), and compute clarityScore, pronunciationScore, isSuccess, praise, tip, targetSoundNote, and spokenFeedbackText in one single pass.`;
 
     const evaluationSchema = {
       type: Type.OBJECT,
@@ -556,13 +539,24 @@ export class GeminiService {
       ],
     };
 
+    const audioPart = {
+      inlineData: {
+        mimeType: typeof mimeType === 'string' && mimeType ? mimeType : 'audio/webm',
+        data: audioBase64,
+      },
+    };
+    const multimodalContents = {
+      parts: [audioPart, { text: multimodalPrompt }],
+    };
+
+    const ai = this.getClient();
     let evalText = '';
     let evalModelUsed = 'gemini-4-hydrogen';
 
     try {
       const evalResponse = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
-        contents: evalCfg.evaluationPrompt,
+        contents: multimodalContents,
         config: {
           responseMimeType: 'application/json',
           responseSchema: evaluationSchema,
@@ -571,14 +565,17 @@ export class GeminiService {
       });
       evalText = (evalResponse.text || '').trim();
     } catch (primaryErr) {
+      if (isNonRetryableGeminiError(primaryErr)) {
+        throw primaryErr;
+      }
       console.warn(
-        `gemini-4-hydrogen busy during pronunciation eval (${resolvedLang}), falling back to gemini-3.1-flash-lite:`,
+        `gemini-4-hydrogen busy during single-pass pronunciation eval (${resolvedLang}), falling back to gemini-3.1-flash-lite:`,
         primaryErr
       );
       evalModelUsed = 'gemini-3.1-flash-lite';
       const fallbackResponse = await ai.models.generateContent({
         model: 'gemini-3.1-flash-lite',
-        contents: evalCfg.evaluationPrompt,
+        contents: multimodalContents,
         config: {
           responseMimeType: 'application/json',
           responseSchema: evaluationSchema,
@@ -595,12 +592,22 @@ export class GeminiService {
     }
 
     const parsed = JSON.parse(evalText);
+    const rawTranscript = String(parsed.transcript || '').trim();
+    const upperTranscript = rawTranscript.toUpperCase();
+    const noSpeechHeard =
+      !rawTranscript ||
+      upperTranscript === evalCfg.noSpeechToken ||
+      upperTranscript === 'ESHITILMADI' ||
+      upperTranscript === 'UNHEARD' ||
+      upperTranscript === 'НЕ_СЛЫШНО' ||
+      upperTranscript === 'ЕСТИЛМЕДИ';
+
     const clarityScore = Math.max(0, Math.min(100, Math.round(Number(parsed.clarityScore) || 0)));
     const pronunciationScore = Math.max(
       0,
       Math.min(100, Math.round(Number(parsed.pronunciationScore) || 0))
     );
-    const isSuccess = Boolean(parsed.isSuccess);
+    const isSuccess = Boolean(parsed.isSuccess) && !noSpeechHeard;
     const praise = String(parsed.praise || evalCfg.defaultPraise);
     const tip = String(parsed.tip || evalCfg.defaultTip);
     const clarityFeedback = String(
@@ -621,7 +628,7 @@ export class GeminiService {
     let feedbackAudioBase64: string | undefined;
     let feedbackAudioMimeType: string | undefined;
 
-    if (includeAudioFeedback !== false && spokenFeedbackText) {
+    if (includeAudioFeedback === true && spokenFeedbackText) {
       try {
         const ttsIntonation = isSuccess ? 'celebration' : 'instruction';
         const ttsResponse = await ai.models.generateContent({
@@ -665,7 +672,7 @@ export class GeminiService {
     }
 
     return {
-      transcript: noSpeechHeard ? '' : parsed.transcript || rawTranscript,
+      transcript: noSpeechHeard ? '' : rawTranscript,
       matchScore: pronunciationScore,
       clarityScore,
       clarityFeedback,
@@ -680,7 +687,9 @@ export class GeminiService {
       feedbackAudioMimeType,
       lang: resolvedLang,
       locale: resolvedLocale,
-      modelUsed: `gemini-3.5-transcribe + ${evalModelUsed} + gemini-3.8-flash-lite-tts`,
+      modelUsed: feedbackAudioBase64
+        ? `${evalModelUsed} + gemini-3.8-flash-lite-tts`
+        : evalModelUsed,
     };
   }
 
@@ -1069,6 +1078,9 @@ export class GeminiService {
         );
         rawText = (primaryResponse.text || '').trim();
       } catch (primaryErr: any) {
+        if (isNonRetryableGeminiError(primaryErr)) {
+          throw primaryErr;
+        }
         console.warn(
           '[Gemini Personal Plan] gemini-4-hydrogen busy/slow, retrying with gemini-3.1-flash-lite:',
           primaryErr?.message || primaryErr

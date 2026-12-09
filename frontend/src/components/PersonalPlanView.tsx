@@ -23,6 +23,7 @@ import confetti from 'canvas-confetti';
 import { PersonalPlan14Day, UserProgress, ViewMode } from '../types';
 import { useAppLanguage } from '../i18n';
 import type { AppLanguage } from '../i18n/types';
+import { parseAiErrorResponse } from '../utils/aiError';
 import { getTargetSoundsMeta } from '../data/contentRegistry';
 import { generatePersonalPlan14DayApi } from '../services/authApi';
 
@@ -175,7 +176,8 @@ export const PersonalPlanView: React.FC<PersonalPlanViewProps> = ({
       onSavePlan(nextPlan);
       setSelectedDay(1);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Reja yaratishda xatolik yuz berdi');
+      const parsedErr = parseAiErrorResponse({ rawError: err }, lang);
+      setErrorMsg(`${parsedErr.title}: ${parsedErr.message}`);
     } finally {
       setLoading(false);
     }

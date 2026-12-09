@@ -5,10 +5,21 @@ import { MasteryBadgeRecord, MasteryCongratsRecord, UserProgress, ViewMode } fro
 import { TOTAL_PRONUNCIATION_LEVELS, EXERCISES_PER_LEVEL } from '../data/pronunciationData';
 import { getTargetSoundsMeta } from '../data/contentRegistry';
 import { useAppLanguage } from '../i18n';
-import { getSpeechLocale } from '../i18n/types';
+import { getSpeechLocale, type AppLanguage } from '../i18n/types';
 import { computeSoundProgression, createMasteryBadgeRecord, getMasteredSounds } from '../utils/storage';
 import { audioManager } from '../utils/audio';
 import { resolveApiUrl } from '../utils/apiBase';
+import {
+  type BadgePngParams,
+  type BadgeShareAudience,
+  type BadgeSharePayload,
+  buildNotiqUstasiShareMessage,
+  buildTelegramShareUrl,
+  buildWhatsAppShareUrl,
+  downloadDigitalBadgePng,
+  shareBadgeWithPngImage,
+} from '../utils/notiqBadgeShare';
+import { AiApiError, parseAiErrorResponse } from '../utils/aiError';
 import {
   X,
   Download,
@@ -28,6 +39,11 @@ import {
   History,
   Calendar,
   Heart,
+  Send,
+  MessageCircle,
+  Share2,
+  Users,
+  GraduationCap,
 } from 'lucide-react';
 import { fireStarConfettiBurst } from './ExerciseCelebrationOverlay';
 
@@ -175,174 +191,103 @@ function downloadWavAudioFile(params: {
   }, 1500);
 }
 
-/**
- * Generates and downloads a crisp 1080x1080 PNG digital certificate badge for Notiq Ustasi
- */
-function downloadDigitalBadgePng(params: {
-  studentName: string;
-  grade: string;
-  sound: string;
-  soundTitle: string;
-  badgeRecord: MasteryBadgeRecord;
-  masteredCount: number;
-}) {
-  const { studentName, grade, sound, soundTitle, badgeRecord, masteredCount } = params;
-  const size = 1080;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
-  // Deep royal navy backdrop with subtle warm radial highlight
-  const bgGrad = ctx.createRadialGradient(size / 2, size * 0.36, 40, size / 2, size / 2, size * 0.72);
-  bgGrad.addColorStop(0, '#1e293b');
-  bgGrad.addColorStop(0.55, '#0f172a');
-  bgGrad.addColorStop(1, '#090d16');
-  ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, size, size);
-
-  // Outer double gold frame
-  ctx.strokeStyle = '#f59e0b';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(42, 42, size - 84, size - 84);
-  ctx.strokeStyle = 'rgba(251, 191, 36, 0.35)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(58, 58, size - 116, size - 116);
-
-  // Radiating subtle rays behind crest
-  const cx = size / 2;
-  const cy = 370;
-  ctx.save();
-  ctx.translate(cx, cy);
-  for (let i = 0; i < 24; i++) {
-    ctx.rotate((Math.PI * 2) / 24);
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(-16, -240);
-    ctx.lineTo(16, -240);
-    ctx.closePath();
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(251, 191, 36, 0.08)' : 'rgba(251, 191, 36, 0.02)';
-    ctx.fill();
+const SHARE_UI_COPY: Record<
+  AppLanguage,
+  {
+    sectionTitle: string;
+    recipientLabel: string;
+    audienceParent: string;
+    audienceTeacher: string;
+    telegram: string;
+    whatsapp: string;
+    shareWithPng: string;
+    shareWithPngShort: string;
+    preparingPng: string;
+    autoSavePngLabel: string;
+    historyShareLabel: string;
+    messengerWithPngNotice: (platform: string) => string;
+    messengerTextOnlyNotice: (platform: string) => string;
+    nativeSharedNotice: string;
+    fallbackDownloadCopyNotice: string;
   }
-  ctx.restore();
-
-  // Brand top header
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#fcd34d';
-  ctx.font = '700 26px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('NOTIQ-KIDS · RAQAMLI NISHON', cx, 118);
-
-  // Golden scalloped medallion outer ring
-  const outerRingGrad = ctx.createLinearGradient(cx - 170, cy - 170, cx + 170, cy + 170);
-  outerRingGrad.addColorStop(0, '#fef08a');
-  outerRingGrad.addColorStop(0.4, '#f59e0b');
-  outerRingGrad.addColorStop(0.8, '#d97706');
-  outerRingGrad.addColorStop(1, '#fde047');
-
-  ctx.beginPath();
-  ctx.arc(cx, cy, 174, 0, Math.PI * 2);
-  ctx.fillStyle = outerRingGrad;
-  ctx.fill();
-
-  // Inner royal indigo enamel circle
-  const innerGrad = ctx.createRadialGradient(cx, cy - 40, 20, cx, cy, 154);
-  innerGrad.addColorStop(0, '#312e81');
-  innerGrad.addColorStop(1, '#1e1b4b');
-  ctx.beginPath();
-  ctx.arc(cx, cy, 152, 0, Math.PI * 2);
-  ctx.fillStyle = innerGrad;
-  ctx.fill();
-
-  ctx.strokeStyle = 'rgba(253, 224, 71, 0.65)';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 138, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // 8 golden stars around upper arc (representing 8/8 stages)
-  for (let i = 0; i < 8; i++) {
-    const angle = (-Math.PI * 0.84) + (i * (Math.PI * 0.68)) / 7;
-    const sx = cx + Math.cos(angle) * 116;
-    const sy = cy + Math.sin(angle) * 116;
-    ctx.fillStyle = '#fde047';
-    ctx.font = '700 22px system-ui, sans-serif';
-    ctx.fillText('★', sx, sy + 8);
-  }
-
-  // Embossed target sound letter
-  ctx.fillStyle = '#ffffff';
-  ctx.font = `900 ${sound.length > 1 ? 104 : 128}px "Plus Jakarta Sans", system-ui, sans-serif`;
-  ctx.fillText(sound, cx, cy + 44);
-
-  // Curved ribbon banner below medallion
-  const ribbonGrad = ctx.createLinearGradient(cx - 210, cy + 130, cx + 210, cy + 190);
-  ribbonGrad.addColorStop(0, '#d97706');
-  ribbonGrad.addColorStop(0.5, '#fbbf24');
-  ribbonGrad.addColorStop(1, '#d97706');
-  ctx.fillStyle = ribbonGrad;
-  ctx.beginPath();
-  ctx.roundRect(cx - 210, cy + 128, 420, 64, 16);
-  ctx.fill();
-  ctx.strokeStyle = '#fef3c7';
-  ctx.lineWidth = 3;
-  ctx.stroke();
-
-  ctx.fillStyle = '#451a03';
-  ctx.font = '900 32px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('NOTIQ USTASI', cx, cy + 172);
-
-  // Recipient & Title text
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = '600 24px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('Ushbu oliy unvon va raqamli nishon taqdim etiladi:', cx, 628);
-
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '900 54px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(studentName, cx, 702);
-
-  ctx.fillStyle = '#fcd34d';
-  ctx.font = '700 28px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(`«${sound}» tovushi · ${soundTitle} · 8/8 bosqich yakunlandi`, cx, 758);
-
-  // Clean hairline divider
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(150, 804);
-  ctx.lineTo(size - 150, 804);
-  ctx.stroke();
-
-  // 3 Metrics Row
-  const metrics = [
-    { value: '8 / 8', label: 'Bosqich' },
-    { value: '24 / 24', label: 'Yulduz' },
-    { value: `${badgeRecord.accuracy}%`, label: 'Aniqlik' },
-  ];
-  metrics.forEach((m, i) => {
-    const mx = 270 + i * 270;
-    ctx.fillStyle = '#fef08a';
-    ctx.font = '900 38px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText(m.value, mx, 868);
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '600 22px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText(m.label, mx, 904);
-  });
-
-  // Verification Footer
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = '600 20px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(
-    `${grade} · Nishon ID: ${badgeRecord.badgeCode} · ${formatUzbekDate(badgeRecord.awardedAt)} · ${masteredCount}/6 tovush`,
-    cx,
-    982
-  );
-
-  const link = document.createElement('a');
-  link.download = `Notiq-Ustasi-${sound}-nishon.png`;
-  link.href = canvas.toDataURL('image/png');
-  link.click();
-}
+> = {
+  uz: {
+    sectionTitle: 'Nishonni ulashish',
+    recipientLabel: 'Xabar kimga:',
+    audienceParent: 'Ota-ona uchun',
+    audienceTeacher: 'Ustoz uchun',
+    telegram: 'Telegram',
+    whatsapp: 'WhatsApp',
+    shareWithPng: 'PNG bilan ulashish',
+    shareWithPngShort: 'PNG ulashish',
+    preparingPng: 'Tayyorlanmoqda...',
+    autoSavePngLabel: 'Telegram/WhatsApp ochilganda PNG nishon rasmini ham saqlash',
+    historyShareLabel: 'Ulashish:',
+    messengerWithPngNotice: (platform) =>
+      `${platform} ochildi va 1080×1080 PNG nishon saqlandi — chatga biriktirib yuborishingiz mumkin!`,
+    messengerTextOnlyNotice: (platform) => `Tayyor tabrik matni bilan ${platform} ochildi!`,
+    nativeSharedNotice: 'PNG nishon rasmi va tabrik matni ulashildi!',
+    fallbackDownloadCopyNotice:
+      'PNG nishon yuklab olindi va tayyor matn nusxalandi — Telegram yoki WhatsApp chatiga yuboring!',
+  },
+  ru: {
+    sectionTitle: 'Поделиться значком',
+    recipientLabel: 'Получатель:',
+    audienceParent: 'Для родителей',
+    audienceTeacher: 'Для учителя',
+    telegram: 'Telegram',
+    whatsapp: 'WhatsApp',
+    shareWithPng: 'Поделиться с PNG',
+    shareWithPngShort: 'PNG + текст',
+    preparingPng: 'Подготовка...',
+    autoSavePngLabel: 'Также сохранять PNG значка при открытии Telegram/WhatsApp',
+    historyShareLabel: 'Поделиться:',
+    messengerWithPngNotice: (platform) =>
+      `${platform} открыт, а PNG значок 1080×1080 сохранён — прикрепите его к сообщению!`,
+    messengerTextOnlyNotice: (platform) => `${platform} открыт с готовым поздравлением!`,
+    nativeSharedNotice: 'PNG значок и поздравление отправлены!',
+    fallbackDownloadCopyNotice:
+      'PNG значок скачан, а текст скопирован — вставьте его в Telegram или WhatsApp!',
+  },
+  en: {
+    sectionTitle: 'Share badge',
+    recipientLabel: 'Recipient:',
+    audienceParent: 'For parents',
+    audienceTeacher: 'For teacher',
+    telegram: 'Telegram',
+    whatsapp: 'WhatsApp',
+    shareWithPng: 'Share with PNG',
+    shareWithPngShort: 'Share PNG',
+    preparingPng: 'Preparing...',
+    autoSavePngLabel: 'Also download PNG badge image when opening Telegram/WhatsApp',
+    historyShareLabel: 'Share:',
+    messengerWithPngNotice: (platform) =>
+      `${platform} opened and 1080×1080 PNG badge saved — attach it directly in chat!`,
+    messengerTextOnlyNotice: (platform) => `${platform} opened with your ready-made message!`,
+    nativeSharedNotice: 'PNG badge and celebration message shared!',
+    fallbackDownloadCopyNotice:
+      'PNG badge downloaded and share text copied — send both in Telegram or WhatsApp!',
+  },
+  kaa: {
+    sectionTitle: 'Белгини бөлисиў',
+    recipientLabel: 'Хабар кимге:',
+    audienceParent: 'Ата-ана ушын',
+    audienceTeacher: 'Устаз ушын',
+    telegram: 'Telegram',
+    whatsapp: 'WhatsApp',
+    shareWithPng: 'PNG менен бөлисиў',
+    shareWithPngShort: 'PNG бөлисиў',
+    preparingPng: 'Таярланбақта...',
+    autoSavePngLabel: 'Telegram/WhatsApp ашылғанда PNG белги сүўретин де сақлаў',
+    historyShareLabel: 'Бөлисиў:',
+    messengerWithPngNotice: (platform) =>
+      `${platform} ашылды ҳәм 1080×1080 PNG белги сақланды — чатқа бириктирип жибериң!`,
+    messengerTextOnlyNotice: (platform) => `Таяр табрик тексти менен ${platform} ашылды!`,
+    nativeSharedNotice: 'PNG белги сүўрети ҳәм табрик тексти бөлисилди!',
+    fallbackDownloadCopyNotice:
+      'PNG белги жүклеп алынды ҳәм таяр текст көширилди — Telegram яки WhatsApp чатына жибериң!',
+  },
+};
 
 export const NotiqUstasiModal: React.FC<NotiqUstasiModalProps> = ({
   isOpen,
@@ -372,6 +317,12 @@ export const NotiqUstasiModal: React.FC<NotiqUstasiModalProps> = ({
   const [downloadingSound, setDownloadingSound] = useState<string | null>(null);
   const [downloadedAudioSound, setDownloadedAudioSound] = useState<string | null>(null);
   const [replayBurstKey, setReplayBurstKey] = useState(0);
+  const [shareAudience, setShareAudience] = useState<BadgeShareAudience>('parent');
+  const [includePngOnMessenger, setIncludePngOnMessenger] = useState(true);
+  const [isSharingSound, setIsSharingSound] = useState<string | null>(null);
+  const [shareNotice, setShareNotice] = useState<{ sound: string; text: string } | null>(null);
+
+  const shareCopy = SHARE_UI_COPY[lang] || SHARE_UI_COPY.uz;
 
   const isOpenRef = useRef(isOpen);
   isOpenRef.current = isOpen;
@@ -379,6 +330,7 @@ export const NotiqUstasiModal: React.FC<NotiqUstasiModalProps> = ({
   const historyAbortRef = useRef<AbortController | null>(null);
   const downloadAbortRef = useRef<AbortController | null>(null);
   const downloadNoticeTimerRef = useRef<number | null>(null);
+  const shareNoticeTimerRef = useRef<number | null>(null);
   const autoplayTimerRef = useRef<number | null>(null);
   const onSaveCongratsHistoryRef = useRef(onSaveCongratsHistory);
   onSaveCongratsHistoryRef.current = onSaveCongratsHistory;
@@ -536,6 +488,10 @@ export const NotiqUstasiModal: React.FC<NotiqUstasiModalProps> = ({
       window.clearTimeout(downloadNoticeTimerRef.current);
       downloadNoticeTimerRef.current = null;
     }
+    if (shareNoticeTimerRef.current !== null) {
+      window.clearTimeout(shareNoticeTimerRef.current);
+      shareNoticeTimerRef.current = null;
+    }
     setHistoryAudioState(null);
     setDownloadingSound(null);
     audioManager.stopSpeaking();
@@ -692,8 +648,8 @@ export const NotiqUstasiModal: React.FC<NotiqUstasiModalProps> = ({
 
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data?.messageText) {
-          throw new Error(
-            data?.error || 'Gemini AI ovozli tabrikni yuklab bo‘lmadi.'
+          throw new AiApiError(
+            parseAiErrorResponse({ httpStatus: res.status, data }, lang)
           );
         }
 
@@ -730,10 +686,8 @@ export const NotiqUstasiModal: React.FC<NotiqUstasiModalProps> = ({
         }
         fetchAbortRef.current = null;
         setVoiceStatus('error');
-        setVoiceError(
-          (err as { message?: string })?.message ||
-            'Gemini AI ovozli tabrikni tayyorlashda xatolik yuz berdi.'
-        );
+        const parsedErr = parseAiErrorResponse({ rawError: err }, lang);
+        setVoiceError(`${parsedErr.title}: ${parsedErr.message}`);
       }
     },
     [isAllSixMastered, normalizedSound, playGreetingPayload, sound, soundMeta.title, studentName]
@@ -1002,11 +956,10 @@ export const NotiqUstasiModal: React.FC<NotiqUstasiModalProps> = ({
       }
       historyAbortRef.current = null;
       setHistoryAudioState(null);
+      const parsedErr = parseAiErrorResponse({ rawError: err }, lang);
       setHistoryError({
         sound: entry.sound,
-        message:
-          (err as { message?: string })?.message ||
-          'Audio tabrikni yuklashda xatolik yuz berdi. Qayta urinib ko‘ring.',
+        message: `${parsedErr.title}: ${parsedErr.message}`,
       });
     }
   };
@@ -1178,9 +1131,8 @@ export const NotiqUstasiModal: React.FC<NotiqUstasiModalProps> = ({
       }
       downloadAbortRef.current = null;
       setDownloadingSound(null);
-      const errMsg =
-        (err as { message?: string })?.message ||
-        'Audio faylni yuklab olishda xatolik yuz berdi. Qayta urinib ko‘ring.';
+      const parsedErr = parseAiErrorResponse({ rawError: err }, lang);
+      const errMsg = `${parsedErr.title}: ${parsedErr.message}`;
       if (source === 'history') {
         setHistoryError({ sound: entry.sound, message: errMsg });
       } else {
@@ -1199,6 +1151,117 @@ export const NotiqUstasiModal: React.FC<NotiqUstasiModalProps> = ({
     fireStarConfettiBurst('badge');
   };
 
+  const showShareNotice = (targetSound: string, text: string) => {
+    setShareNotice({ sound: targetSound, text });
+    if (shareNoticeTimerRef.current !== null) {
+      window.clearTimeout(shareNoticeTimerRef.current);
+    }
+    shareNoticeTimerRef.current = window.setTimeout(() => {
+      setShareNotice((prev) => (prev?.sound === targetSound ? null : prev));
+    }, 5500);
+  };
+
+  const buildShareContextForSound = (params: {
+    sound: string;
+    soundTitle: string;
+    badgeCode: string;
+    dateIso?: string;
+    messageText?: string | null;
+  }) => {
+    const entryStat =
+      progress.pronunciationStats?.[params.sound] ||
+      progress.pronunciationStats?.[params.sound.toUpperCase()];
+    const entryProg = computeSoundProgression(entryStat);
+    const entryBadgeRecord = createMasteryBadgeRecord(
+      params.sound,
+      entryStat,
+      progress.masteryBadges?.[params.sound] || progress.masteryBadges?.[params.sound.toUpperCase()]
+    );
+    const resolvedBadgeRecord: MasteryBadgeRecord = {
+      ...entryBadgeRecord,
+      badgeCode: params.badgeCode || entryBadgeRecord.badgeCode,
+      awardedAt: params.dateIso || entryBadgeRecord.awardedAt,
+    };
+    const resolvedAccuracy = entryStat?.accuracy || resolvedBadgeRecord.accuracy || 100;
+    const resolvedStars = Math.max(entryProg.totalEarnedStars, maxStars);
+    const resolvedLevels = TOTAL_PRONUNCIATION_LEVELS;
+
+    const payload: BadgeSharePayload = {
+      audience: shareAudience,
+      lang,
+      studentName,
+      grade,
+      sound: params.sound,
+      soundTitle: params.soundTitle,
+      accuracy: resolvedAccuracy,
+      totalStars: resolvedStars,
+      maxStars,
+      completedLevels: resolvedLevels,
+      totalLevels: TOTAL_PRONUNCIATION_LEVELS,
+      badgeCode: resolvedBadgeRecord.badgeCode,
+      dateIso: resolvedBadgeRecord.awardedAt,
+      masteredCount,
+      totalSoundsCount: targetSoundsMeta.length,
+      greetingSnippet: params.messageText || null,
+    };
+
+    const pngParams: BadgePngParams = {
+      studentName,
+      grade,
+      sound: params.sound,
+      soundTitle: params.soundTitle,
+      badgeRecord: resolvedBadgeRecord,
+      masteredCount,
+      totalSoundsCount: targetSoundsMeta.length,
+      lang,
+    };
+
+    const message = buildNotiqUstasiShareMessage(payload);
+    return {
+      payload,
+      pngParams,
+      message,
+      telegramUrl: buildTelegramShareUrl(message),
+      whatsappUrl: buildWhatsAppShareUrl(message),
+    };
+  };
+
+  const currentBadgeShare = buildShareContextForSound({
+    sound: normalizedSound,
+    soundTitle: soundMeta.title,
+    badgeCode: badgeRecord.badgeCode,
+    dateIso: badgeRecord.awardedAt,
+    messageText: greetingPayload?.messageText || currentHistoryRecord?.messageText || null,
+  });
+
+  const handleMessengerShareClick = (
+    targetSound: string,
+    pngParams: BadgePngParams,
+    platformLabel: 'Telegram' | 'WhatsApp'
+  ) => {
+    if (includePngOnMessenger) {
+      downloadDigitalBadgePng(pngParams);
+      showShareNotice(targetSound, shareCopy.messengerWithPngNotice(platformLabel));
+    } else {
+      showShareNotice(targetSound, shareCopy.messengerTextOnlyNotice(platformLabel));
+    }
+  };
+
+  const handleShareWithPng = async (payload: BadgeSharePayload, pngParams: BadgePngParams) => {
+    if (isSharingSound) return;
+    setIsSharingSound(payload.sound);
+    try {
+      const mode = await shareBadgeWithPngImage(payload, pngParams);
+      if (mode === 'native') {
+        showShareNotice(payload.sound, shareCopy.nativeSharedNotice);
+      } else if (mode === 'download_and_copy') {
+        showShareNotice(payload.sound, shareCopy.fallbackDownloadCopyNotice);
+      }
+    } finally {
+      setIsSharingSound(null);
+    }
+  };
+
   const handleDownloadBadge = () => {
     downloadDigitalBadgePng({
       studentName,
@@ -1207,6 +1270,8 @@ export const NotiqUstasiModal: React.FC<NotiqUstasiModalProps> = ({
       soundTitle: soundMeta.title,
       badgeRecord,
       masteredCount,
+      totalSoundsCount: targetSoundsMeta.length,
+      lang,
     });
     setDownloadedNotice(true);
     window.setTimeout(() => setDownloadedNotice(false), 3000);
@@ -1844,6 +1909,138 @@ export const NotiqUstasiModal: React.FC<NotiqUstasiModalProps> = ({
             </div>
           )}
 
+          {/* Direct WhatsApp / Telegram / PNG Badge Sharing */}
+          <div
+            id="notiq-ustasi-share-section"
+            className="rounded-2xl border border-slate-200 bg-slate-50/90 p-3.5 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
+                <Share2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                <span>{shareCopy.sectionTitle}</span>
+              </div>
+
+              <div
+                role="group"
+                aria-label={shareCopy.recipientLabel}
+                className="inline-flex items-center rounded-xl bg-white border border-slate-200 p-0.5 shadow-2xs"
+              >
+                <button
+                  type="button"
+                  id="notiq-ustasi-audience-parent-btn"
+                  aria-pressed={shareAudience === 'parent'}
+                  onClick={() => setShareAudience('parent')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                    shareAudience === 'parent'
+                      ? 'bg-indigo-600 text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Users className="w-3 h-3 shrink-0" />
+                  <span>{shareCopy.audienceParent}</span>
+                </button>
+                <button
+                  type="button"
+                  id="notiq-ustasi-audience-teacher-btn"
+                  aria-pressed={shareAudience === 'teacher'}
+                  onClick={() => setShareAudience('teacher')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                    shareAudience === 'teacher'
+                      ? 'bg-indigo-600 text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <GraduationCap className="w-3 h-3 shrink-0" />
+                  <span>{shareCopy.audienceTeacher}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <a
+                id="notiq-ustasi-share-telegram-link"
+                href={currentBadgeShare.telegramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() =>
+                  handleMessengerShareClick(
+                    normalizedSound,
+                    currentBadgeShare.pngParams,
+                    'Telegram'
+                  )
+                }
+                className="min-h-[40px] py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 active:scale-[0.99] text-white font-bold text-xs shadow-xs transition-all flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-1"
+              >
+                <Send className="w-3.5 h-3.5 shrink-0" />
+                <span>{shareCopy.telegram}</span>
+              </a>
+
+              <a
+                id="notiq-ustasi-share-whatsapp-link"
+                href={currentBadgeShare.whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() =>
+                  handleMessengerShareClick(
+                    normalizedSound,
+                    currentBadgeShare.pngParams,
+                    'WhatsApp'
+                  )
+                }
+                className="min-h-[40px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-xs shadow-xs transition-all flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1"
+              >
+                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{shareCopy.whatsapp}</span>
+              </a>
+
+              <button
+                type="button"
+                id="notiq-ustasi-share-png-btn"
+                disabled={isSharingSound === normalizedSound}
+                onClick={() =>
+                  void handleShareWithPng(
+                    currentBadgeShare.payload,
+                    currentBadgeShare.pngParams
+                  )
+                }
+                className="min-h-[40px] py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] disabled:opacity-60 text-white font-bold text-xs shadow-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-600 focus-visible:ring-offset-1"
+              >
+                {isSharingSound === normalizedSound ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    <span>{shareCopy.preparingPng}</span>
+                  </>
+                ) : (
+                  <>
+                    <Share2 className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                    <span>{shareCopy.shareWithPng}</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <label className="flex items-center gap-2 text-[11px] font-medium text-slate-600 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                id="notiq-ustasi-auto-save-png-checkbox"
+                checked={includePngOnMessenger}
+                onChange={(e) => setIncludePngOnMessenger(e.target.checked)}
+                className="w-3.5 h-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+              />
+              <span>{shareCopy.autoSavePngLabel}</span>
+            </label>
+
+            {shareNotice?.sound === normalizedSound && (
+              <div
+                role="status"
+                className="flex items-start gap-1.5 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800"
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+                <span>{shareNotice.text}</span>
+              </div>
+            )}
+          </div>
+
           {/* Primary & Secondary Action Controls */}
           <div className="space-y-2.5 pt-1">
             {nextUnmasteredMeta && onStartNextSound ? (
@@ -2115,6 +2312,104 @@ export const NotiqUstasiModal: React.FC<NotiqUstasiModalProps> = ({
                       <span>{rowError}</span>
                     </div>
                   )}
+
+                  {/* Per-Sound Direct Messenger & PNG Sharing Row */}
+                  {(() => {
+                    const entryShare = buildShareContextForSound({
+                      sound: entry.sound,
+                      soundTitle: entry.soundTitle,
+                      badgeCode: entry.badgeCode,
+                      dateIso: entry.dateIso,
+                      messageText: entry.messageText,
+                    });
+                    const isSharingEntry = isSharingSound === entry.sound;
+                    const entryNotice =
+                      shareNotice?.sound === entry.sound ? shareNotice.text : null;
+
+                    return (
+                      <div className="mt-3 pt-2.5 border-t border-slate-200/70 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500">
+                            <Share2 className="w-3 h-3 text-indigo-500 shrink-0" />
+                            <span>{shareCopy.historyShareLabel}</span>
+                          </span>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <a
+                              id={`congrats-${idPrefix}-share-telegram-${entry.sound}`}
+                              href={entryShare.telegramUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() =>
+                                handleMessengerShareClick(
+                                  entry.sound,
+                                  entryShare.pngParams,
+                                  'Telegram'
+                                )
+                              }
+                              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold text-[11px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                            >
+                              <Send className="w-3 h-3 shrink-0" />
+                              <span>{shareCopy.telegram}</span>
+                            </a>
+
+                            <a
+                              id={`congrats-${idPrefix}-share-whatsapp-${entry.sound}`}
+                              href={entryShare.whatsappUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() =>
+                                handleMessengerShareClick(
+                                  entry.sound,
+                                  entryShare.pngParams,
+                                  'WhatsApp'
+                                )
+                              }
+                              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                            >
+                              <MessageCircle className="w-3 h-3 shrink-0" />
+                              <span>{shareCopy.whatsapp}</span>
+                            </a>
+
+                            <button
+                              type="button"
+                              id={`congrats-${idPrefix}-share-png-${entry.sound}`}
+                              disabled={isSharingEntry}
+                              onClick={() =>
+                                void handleShareWithPng(
+                                  entryShare.payload,
+                                  entryShare.pngParams
+                                )
+                              }
+                              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-bold text-[11px] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-600"
+                            >
+                              {isSharingEntry ? (
+                                <>
+                                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                                  <span>{shareCopy.preparingPng}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Share2 className="w-3 h-3 shrink-0 text-amber-300" />
+                                  <span>{shareCopy.shareWithPngShort}</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+
+                        {entryNotice && (
+                          <div
+                            role="status"
+                            className="flex items-start gap-1.5 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-600" />
+                            <span>{entryNotice}</span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </article>
             );
@@ -2207,16 +2502,61 @@ export const NotiqUstasiModal: React.FC<NotiqUstasiModalProps> = ({
                     </div>
                   )
                 ) : (
-                  <div
-                    id={
-                      isFavoritesTab
-                        ? 'notiq-ustasi-favorites-list'
-                        : 'notiq-ustasi-history-list'
-                    }
-                    className="max-h-[390px] overflow-y-auto space-y-3 pr-1"
-                  >
-                    {visibleEntries.map(renderCongratsCard)}
-                  </div>
+                  <>
+                    {/* Shared Recipient Selector for History & Favorites Cards */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                        <Share2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                        <span>{shareCopy.recipientLabel}</span>
+                      </span>
+
+                      <div
+                        role="group"
+                        aria-label={shareCopy.recipientLabel}
+                        className="inline-flex items-center rounded-lg bg-white border border-slate-200 p-0.5 shadow-2xs"
+                      >
+                        <button
+                          type="button"
+                          id={`notiq-ustasi-${idPrefix}-audience-parent-btn`}
+                          aria-pressed={shareAudience === 'parent'}
+                          onClick={() => setShareAudience('parent')}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                            shareAudience === 'parent'
+                              ? 'bg-indigo-600 text-white shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          <Users className="w-3 h-3 shrink-0" />
+                          <span>{shareCopy.audienceParent}</span>
+                        </button>
+                        <button
+                          type="button"
+                          id={`notiq-ustasi-${idPrefix}-audience-teacher-btn`}
+                          aria-pressed={shareAudience === 'teacher'}
+                          onClick={() => setShareAudience('teacher')}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                            shareAudience === 'teacher'
+                              ? 'bg-indigo-600 text-white shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          <GraduationCap className="w-3 h-3 shrink-0" />
+                          <span>{shareCopy.audienceTeacher}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div
+                      id={
+                        isFavoritesTab
+                          ? 'notiq-ustasi-favorites-list'
+                          : 'notiq-ustasi-history-list'
+                      }
+                      className="max-h-[390px] overflow-y-auto space-y-3 pr-1"
+                    >
+                      {visibleEntries.map(renderCongratsCard)}
+                    </div>
+                  </>
                 )}
 
                 {/* Footer Controls */}

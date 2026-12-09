@@ -24,6 +24,13 @@ import {
   requestPronunciationEvaluation,
   SpeechSummaryMetrics,
 } from '../utils/speechAnalyzer';
+import {
+  type AiUserError,
+  createSilentRecordingError,
+  getAiErrorCopy,
+  isSilentRecording,
+  parseAiErrorResponse,
+} from '../utils/aiError';
 
 interface VoiceRecorderComparisonProps {
   targetWord: string;
@@ -49,9 +56,10 @@ export const VoiceRecorderComparison: React.FC<VoiceRecorderComparisonProps> = (
   const [selfFeedback, setSelfFeedback] = useState<'great' | 'retry' | null>(null);
   const [isEvaluatingAi, setIsEvaluatingAi] = useState(false);
   const [aiEvaluation, setAiEvaluation] = useState<PronunciationEvaluation | null>(null);
-  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<AiUserError | null>(null);
   const [acousticSummary, setAcousticSummary] = useState<SpeechSummaryMetrics | null>(null);
   const [autoPlayAiFeedback, setAutoPlayAiFeedback] = useState(true);
+  const aiErrorCopy = getAiErrorCopy(lang);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const activeStreamRef = useRef<MediaStream | null>(null);
@@ -109,9 +117,16 @@ export const VoiceRecorderComparison: React.FC<VoiceRecorderComparisonProps> = (
 
   const runGeminiEvaluation = async (blob: Blob, summary: SpeechSummaryMetrics | null) => {
     const token = ++evaluationTokenRef.current;
-    setIsEvaluatingAi(true);
     setAiError(null);
     setAiEvaluation(null);
+
+    if (isSilentRecording(blob, summary)) {
+      setIsEvaluatingAi(false);
+      setAiError(createSilentRecordingError(lang));
+      return;
+    }
+
+    setIsEvaluatingAi(true);
 
     try {
       const result = await requestPronunciationEvaluation({
@@ -131,7 +146,7 @@ export const VoiceRecorderComparison: React.FC<VoiceRecorderComparisonProps> = (
     } catch (err: any) {
       if (token !== evaluationTokenRef.current) return;
       setIsEvaluatingAi(false);
-      setAiError(err?.message || t('common.wrong'));
+      setAiError(parseAiErrorResponse({ rawError: err }, lang));
     }
   };
 
@@ -377,24 +392,66 @@ export const VoiceRecorderComparison: React.FC<VoiceRecorderComparisonProps> = (
               </div>
             )}
 
-            {aiError && !isEvaluatingAi && (
-              <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-left text-xs">
-                <div className="flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                  <span>{aiError}</span>
+            {aiError && !isEvaluatingAi && (() => {
+              const isWarning = aiError.tone === 'warning';
+              const isSilent = aiError.code === 'SILENT_AUDIO';
+              return (
+                <div
+                  role="alert"
+                  className={`p-4 rounded-2xl border text-left text-xs space-y-2.5 ${
+                    isWarning
+                      ? 'bg-amber-50/90 border-amber-200 text-amber-950'
+                      : 'bg-rose-50 border-rose-200 text-rose-950'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <AlertCircle
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        isWarning ? 'text-amber-600' : 'text-rose-600'
+                      }`}
+                    />
+                    <div className="space-y-0.5 min-w-0 flex-1">
+                      <p className="font-bold text-xs sm:text-sm">{aiError.title}</p>
+                      <p className={isWarning ? 'text-amber-900' : 'text-rose-800'}>
+                        {aiError.message}
+                      </p>
+                      {aiError.hint && (
+                        <p className={`text-[11px] font-medium ${isWarning ? 'text-amber-800/90' : 'text-rose-700/90'}`}>
+                          {aiError.hint}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isSilent ? (
+                      <button
+                        type="button"
+                        onClick={startRecording}
+                        className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold whitespace-nowrap cursor-pointer shrink-0 transition-colors"
+                      >
+                        <Mic className="w-3.5 h-3.5 shrink-0" />
+                        <span>{aiErrorCopy.recordAgainBtn}</span>
+                      </button>
+                    ) : (
+                      lastRecordedBlob && (
+                        <button
+                          type="button"
+                          onClick={() => runGeminiEvaluation(lastRecordedBlob, acousticSummary)}
+                          className={`inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-xl text-white font-bold whitespace-nowrap cursor-pointer shrink-0 transition-colors ${
+                            isWarning
+                              ? 'bg-amber-600 hover:bg-amber-700'
+                              : 'bg-rose-600 hover:bg-rose-700'
+                          }`}
+                        >
+                          <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                          <span>{aiErrorCopy.retryBtn}</span>
+                        </button>
+                      )
+                    )}
+                  </div>
                 </div>
-                {lastRecordedBlob && (
-                  <button
-                    type="button"
-                    onClick={() => runGeminiEvaluation(lastRecordedBlob, acousticSummary)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold whitespace-nowrap cursor-pointer shrink-0"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>{t('common.retry')}</span>
-                  </button>
-                )}
-              </div>
-            )}
+              );
+            })()}
 
             {aiEvaluation && !isEvaluatingAi && (
               <PronunciationFeedbackCard

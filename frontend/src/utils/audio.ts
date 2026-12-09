@@ -35,6 +35,7 @@ class AudioManager {
   private activeOnEnd: (() => void) | null = null;
   private playbackToken: number = 0;
   private blobUrlCache: Map<string, string> = new Map();
+  private ttsCooldownUntil: number = 0;
 
   constructor() {
     // Lazy initialize AudioContext on user gesture
@@ -496,6 +497,13 @@ class AudioManager {
       return;
     }
 
+    // 1b. If server Gemini TTS recently returned 402/403/429, immediately use browser speech synthesis during cooldown
+    if (Date.now() < this.ttsCooldownUntil) {
+      if (onLoadingChange) onLoadingChange(false);
+      this.speakWithBrowserFallback(cleanText, rate, currentToken, activeLang, locale, onEnd, onStart);
+      return;
+    }
+
     // 2. Request native AI WAV audio from server-side Gemini 3.8 TTS
     const controller = new AbortController();
     this.activeAbortController = controller;
@@ -516,6 +524,9 @@ class AudioManager {
     })
       .then(async (res) => {
         if (!res.ok) {
+          if (res.status === 402 || res.status === 403 || res.status === 429) {
+            this.ttsCooldownUntil = Date.now() + 60_000;
+          }
           throw new Error(`TTS HTTP ${res.status}`);
         }
         return res.json();

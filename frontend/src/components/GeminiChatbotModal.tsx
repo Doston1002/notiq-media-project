@@ -23,6 +23,7 @@ import { auth } from '../firebase/config';
 import { AudioButton } from './AudioButton';
 import { resolveApiUrl } from '../utils/apiBase';
 import { useAppLanguage } from '../i18n';
+import { AiApiError, parseAiErrorResponse } from '../utils/aiError';
 import type { AppLanguage } from '../i18n/types';
 
 const CHAT_COPY: Record<AppLanguage, {
@@ -196,9 +197,11 @@ export const GeminiChatbotModal: React.FC<GeminiChatbotModalProps> = ({
         }),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(data.error || copy.serverError);
+        throw new AiApiError(
+          parseAiErrorResponse({ httpStatus: response.status, data }, lang)
+        );
       }
 
       const botMessage: ChatMessage = {
@@ -216,10 +219,11 @@ export const GeminiChatbotModal: React.FC<GeminiChatbotModalProps> = ({
       } catch {}
     } catch (err: any) {
       console.error('Chat error:', err);
+      const parsedErr = parseAiErrorResponse({ rawError: err }, lang);
       const errorMessage: ChatMessage = {
         id: (Date.now() + 1).toString(),
         role: 'model',
-        content: copy.errorReply,
+        content: `${parsedErr.title}: ${parsedErr.message}`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
       setMessages((prev) => [...prev, errorMessage]);

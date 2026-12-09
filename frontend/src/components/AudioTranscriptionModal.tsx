@@ -15,6 +15,7 @@ import { AudioButton } from './AudioButton';
 import { resolveApiUrl } from '../utils/apiBase';
 import { useAppLanguage } from '../i18n';
 import type { AppLanguage } from '../i18n/types';
+import { AiApiError, createSilentRecordingError, parseAiErrorResponse } from '../utils/aiError';
 
 const TRANSCRIBE_COPY: Record<AppLanguage, {
   close: string;
@@ -220,6 +221,11 @@ export const AudioTranscriptionModal: React.FC<AudioTranscriptionModalProps> = (
 
   const handleTranscribe = async () => {
     if (!audioBlob) return;
+    if (audioBlob.size < 800) {
+      const silentErr = createSilentRecordingError(lang);
+      setErrorMessage(`${silentErr.title}: ${silentErr.message}`);
+      return;
+    }
     setIsLoading(true);
     setErrorMessage(null);
 
@@ -238,9 +244,11 @@ export const AudioTranscriptionModal: React.FC<AudioTranscriptionModalProps> = (
         }),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(data.error || copy.serverError);
+        throw new AiApiError(
+          parseAiErrorResponse({ httpStatus: response.status, data }, lang)
+        );
       }
 
       setTranscriptResult(data.transcript);
@@ -264,7 +272,8 @@ export const AudioTranscriptionModal: React.FC<AudioTranscriptionModalProps> = (
       }
     } catch (err: any) {
       console.error('Transcription call error:', err);
-      setErrorMessage(err.message || copy.transcribeError);
+      const parsedErr = parseAiErrorResponse({ rawError: err }, lang);
+      setErrorMessage(`${parsedErr.title}: ${parsedErr.message}`);
     } finally {
       setIsLoading(false);
     }

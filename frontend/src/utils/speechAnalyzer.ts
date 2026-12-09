@@ -10,6 +10,7 @@
 
 import { resolveApiUrl } from './apiBase';
 import i18n, { AppLanguage, getCurrentLanguage, getLanguageOption } from '../i18n';
+import { AiApiError, parseAiErrorResponse } from './aiError';
 
 export type LiveSpeechStatusKey = 'idle' | 'quiet' | 'good' | 'clear' | 'loud';
 
@@ -194,25 +195,32 @@ export async function requestPronunciationEvaluation(params: {
   const activeLang = params.lang || getCurrentLanguage();
   const locale = getLanguageOption(activeLang).locale;
 
-  const response = await fetch(resolveApiUrl('/api/gemini/evaluate-pronunciation'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      audioBase64,
-      mimeType,
-      targetPhrase: params.targetPhrase,
-      targetSound: params.targetSound,
-      levelTitle: params.levelTitle,
-      acousticSummary: params.acousticSummary,
-      includeAudioFeedback: params.includeAudioFeedback ?? true,
-      lang: activeLang,
-      locale,
-    }),
-  });
+  let response: Response;
+  try {
+    response = await fetch(resolveApiUrl('/api/gemini/evaluate-pronunciation'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        audioBase64,
+        mimeType,
+        targetPhrase: params.targetPhrase,
+        targetSound: params.targetSound,
+        levelTitle: params.levelTitle,
+        acousticSummary: params.acousticSummary,
+        includeAudioFeedback: params.includeAudioFeedback ?? false,
+        lang: activeLang,
+        locale,
+      }),
+    });
+  } catch (networkErr) {
+    throw new AiApiError(parseAiErrorResponse({ rawError: networkErr }, activeLang));
+  }
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data?.error || `Server error (${response.status})`);
+    throw new AiApiError(
+      parseAiErrorResponse({ httpStatus: response.status, data }, activeLang)
+    );
   }
 
   return data as PronunciationEvaluation;

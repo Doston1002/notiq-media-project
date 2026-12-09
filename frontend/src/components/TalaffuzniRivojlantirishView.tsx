@@ -39,6 +39,13 @@ import {
   requestPronunciationEvaluation,
   SpeechSummaryMetrics,
 } from '../utils/speechAnalyzer';
+import {
+  type AiUserError,
+  createSilentRecordingError,
+  getAiErrorCopy,
+  isSilentRecording,
+  parseAiErrorResponse,
+} from '../utils/aiError';
 
 interface TalaffuzniRivojlantirishViewProps {
   onNavigate: (view: ViewMode) => void;
@@ -166,9 +173,10 @@ export const TalaffuzniRivojlantirishView: React.FC<TalaffuzniRivojlantirishView
   const [justCompletedLevel, setJustCompletedLevel] = useState<number | null>(null);
   const [isEvaluatingAi, setIsEvaluatingAi] = useState(false);
   const [aiEvaluation, setAiEvaluation] = useState<PronunciationEvaluation | null>(null);
-  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<AiUserError | null>(null);
   const [acousticSummary, setAcousticSummary] = useState<SpeechSummaryMetrics | null>(null);
   const [autoPlayAiFeedback, setAutoPlayAiFeedback] = useState(true);
+  const aiErrorCopy = getAiErrorCopy(lang);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const activeStreamRef = useRef<MediaStream | null>(null);
@@ -371,9 +379,16 @@ export const TalaffuzniRivojlantirishView: React.FC<TalaffuzniRivojlantirishView
 
   const runGeminiEvaluation = async (blob: Blob, summary: SpeechSummaryMetrics | null) => {
     const token = ++evaluationTokenRef.current;
-    setIsEvaluatingAi(true);
     setAiError(null);
     setAiEvaluation(null);
+
+    if (isSilentRecording(blob, summary)) {
+      setIsEvaluatingAi(false);
+      setAiError(createSilentRecordingError(lang));
+      return;
+    }
+
+    setIsEvaluatingAi(true);
 
     try {
       const result = await requestPronunciationEvaluation({
@@ -429,7 +444,7 @@ export const TalaffuzniRivojlantirishView: React.FC<TalaffuzniRivojlantirishView
     } catch (err: any) {
       if (token !== evaluationTokenRef.current) return;
       setIsEvaluatingAi(false);
-      setAiError(err?.message || t('common.wrong'));
+      setAiError(parseAiErrorResponse({ rawError: err }, lang));
     }
   };
 
@@ -886,27 +901,96 @@ export const TalaffuzniRivojlantirishView: React.FC<TalaffuzniRivojlantirishView
               </div>
             )}
 
-            {aiError && !isEvaluatingAi && (
-              <div className="w-full p-5 rounded-2xl border border-rose-200 bg-rose-50 text-rose-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left">
-                <div className="flex items-start gap-3">
-                  <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-                  <div>
-                    <h4 className="font-bold text-sm">{t('common.wrong')}</h4>
-                    <p className="text-xs mt-0.5 text-rose-800">{aiError}</p>
+            {aiError && !isEvaluatingAi && (() => {
+              const isWarning = aiError.tone === 'warning';
+              const isSilent = aiError.code === 'SILENT_AUDIO';
+              return (
+                <div
+                  id="pronunciation-ai-error-banner"
+                  role="alert"
+                  className={`w-full p-4 sm:p-5 rounded-2xl border text-left space-y-3.5 ${
+                    isWarning
+                      ? 'border-amber-200 bg-amber-50/90 text-amber-950'
+                      : 'border-rose-200 bg-rose-50 text-rose-950'
+                  }`}
+                >
+                  <div className="flex items-start gap-3">
+                    <AlertCircle
+                      className={`w-5 h-5 shrink-0 mt-0.5 ${
+                        isWarning ? 'text-amber-600' : 'text-rose-600'
+                      }`}
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <h4 className="font-bold text-sm">{aiError.title}</h4>
+                      <p
+                        className={`text-xs sm:text-sm leading-relaxed ${
+                          isWarning ? 'text-amber-900' : 'text-rose-800'
+                        }`}
+                      >
+                        {aiError.message}
+                      </p>
+                      {aiError.hint && (
+                        <p
+                          className={`text-xs font-medium ${
+                            isWarning ? 'text-amber-800/90' : 'text-rose-700/90'
+                          }`}
+                        >
+                          {aiError.hint}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={handlePlayModelAudio}
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                    >
+                      <Volume2 className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                      <span>{aiErrorCopy.listenModelBtn}</span>
+                    </button>
+
+                    {userAudioUrl && !isSilent && (
+                      <button
+                        type="button"
+                        onClick={handlePlayUserAudio}
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                      >
+                        <Play className="w-3.5 h-3.5 text-emerald-600 fill-emerald-600 shrink-0" />
+                        <span>{aiErrorCopy.listenSelfBtn}</span>
+                      </button>
+                    )}
+
+                    {isSilent ? (
+                      <button
+                        type="button"
+                        onClick={handleStartRecordingClick}
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                      >
+                        <Mic className="w-3.5 h-3.5 shrink-0" />
+                        <span>{aiErrorCopy.recordAgainBtn}</span>
+                      </button>
+                    ) : (
+                      lastRecordedBlob && (
+                        <button
+                          type="button"
+                          onClick={() => runGeminiEvaluation(lastRecordedBlob, acousticSummary)}
+                          className={`inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl text-white font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 ${
+                            isWarning
+                              ? 'bg-amber-600 hover:bg-amber-700 focus-visible:ring-amber-500'
+                              : 'bg-rose-600 hover:bg-rose-700 focus-visible:ring-rose-500'
+                          }`}
+                        >
+                          <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                          <span>{aiErrorCopy.retryBtn}</span>
+                        </button>
+                      )
+                    )}
                   </div>
                 </div>
-                {lastRecordedBlob && (
-                  <button
-                    type="button"
-                    onClick={() => runGeminiEvaluation(lastRecordedBlob, acousticSummary)}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>{t('common.retry')}</span>
-                  </button>
-                )}
-              </div>
-            )}
+              );
+            })()}
 
             {aiEvaluation && !isEvaluatingAi && (
               <PronunciationFeedbackCard
