@@ -32,6 +32,7 @@ export interface RealtimeOutboundEvent {
     | 'group:member_changed'
     | 'group:message'
     | 'group:deleted'
+    | 'course:join_request'
     | 'pong';
   [key: string]: unknown;
 }

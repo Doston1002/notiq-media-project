@@ -207,8 +207,17 @@ export const LiveVoiceConversationModal: React.FC<LiveVoiceConversationModalProp
       ws.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
+          if (data.ready) {
+            setIsConnected(true);
+            setStatusMessage(copy.active);
+            return;
+          }
           if (data.error) {
             setErrorMsg(data.error);
+            if (data.retryable === false) {
+              setIsConnected(false);
+              setStatusMessage(copy.ended);
+            }
             return;
           }
 

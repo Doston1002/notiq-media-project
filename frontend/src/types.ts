@@ -18,7 +18,8 @@ export type ViewMode =
   | 'admin_dashboard'
   | 'superadmin_dashboard'
   | 'parent_dashboard'
-  | 'chat';
+  | 'chat'
+  | 'kurslar';
 
 export type UserRole = 'superadmin' | 'student' | 'teacher' | 'parent';
 

@@ -1,12 +1,16 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { User, UserRole, ViewMode, ResourceItem } from '../../types';
 import {
   createUserAccountApi,
   deleteUserApi,
   toggleUserStatusApi,
 } from '../../services/authApi';
+import {
+  fetchLiveSeoAuditApi,
+  type FullSeoAuditReport,
+} from '../../services/seoAuditApi';
 import {
   Users,
   UserCheck,
@@ -34,6 +38,7 @@ import type { AppLanguage } from '../../i18n/types';
 import { getResourcesByLang, getTargetSoundsMeta } from '../../data/contentRegistry';
 import { CountryPhoneInput } from '../CountryPhoneInput';
 import { LogopedRelationsWorkspace } from './LogopedRelationsWorkspace';
+import { LivePulseDot, SeoMonitorPanel, SeoSummaryCard } from './SeoMonitorWidget';
 
 interface SuperAdminDashboardProps {
   users: User[];
@@ -50,6 +55,7 @@ const ADMIN_COPY: Record<AppLanguage, {
   tabStats: string;
   tabRelations: string;
   tabResources: string;
+  tabSeo: string;
   searchPlaceholder: string;
   allRoles: string;
   noUsersFound: string;
@@ -101,6 +107,7 @@ const ADMIN_COPY: Record<AppLanguage, {
     tabStats: 'Statistika',
     tabRelations: 'Biriktirishlar (Logoped - O‘quvchi)',
     tabResources: 'O‘quv Resurslari',
+    tabSeo: 'SEO Monitor',
     searchPlaceholder: 'Ism, email yoki telefon bo‘yicha qidirish...',
     allRoles: 'Barchasi',
     noUsersFound: 'Hozircha bu filtr bo‘yicha foydalanuvchi topilmadi.',
@@ -152,6 +159,7 @@ const ADMIN_COPY: Record<AppLanguage, {
     tabStats: 'Статистика',
     tabRelations: 'Привязки (Логопед — Ученик)',
     tabResources: 'Учебные ресурсы',
+    tabSeo: 'SEO Монитор',
     searchPlaceholder: 'Поиск по имени, email или телефону...',
     allRoles: 'Все',
     noUsersFound: 'По этому фильтру пользователи не найдены.',
@@ -203,6 +211,7 @@ const ADMIN_COPY: Record<AppLanguage, {
     tabStats: 'Statistics',
     tabRelations: 'Assignments (Therapist - Student)',
     tabResources: 'Learning Resources',
+    tabSeo: 'SEO Monitor',
     searchPlaceholder: 'Search by name, email, or phone...',
     allRoles: 'All',
     noUsersFound: 'No users found matching this filter.',
@@ -254,6 +263,7 @@ const ADMIN_COPY: Record<AppLanguage, {
     tabStats: 'Статистика',
     tabRelations: 'Бириктириўлер (Логопед - Оқыўшы)',
     tabResources: 'Оқыў ресурслары',
+    tabSeo: 'SEO Монитор',
     searchPlaceholder: 'Аты, email ямаса телефон бойынша излеў...',
     allRoles: 'Барлығы',
     noUsersFound: 'Бул фильтр бойынша пайдаланыўшы табылмады.',
@@ -368,11 +378,56 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   };
   const langCopy = LANG_UI_COPY[lang] || LANG_UI_COPY.uz;
 
-  const [activeTab, setActiveTab] = useState<'users' | 'stats' | 'relations' | 'resources'>('users');
+  const [activeTab, setActiveTab] = useState<'users' | 'stats' | 'relations' | 'resources' | 'seo'>('users');
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [langFilter, setLangFilter] = useState<'all' | AppLanguage>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isRefreshing, setIsRefreshing] = useState(false);
+
+  // Real-Time 4-Language SEO Monitor state
+  const [seoReport, setSeoReport] = useState<FullSeoAuditReport | null>(null);
+  const [seoLoading, setSeoLoading] = useState(false);
+  const [seoError, setSeoError] = useState<string | null>(null);
+  const [seoAutoRefresh, setSeoAutoRefresh] = useState(true);
+  const [seoCountdown, setSeoCountdown] = useState(30);
+  const seoInFlightRef = useRef(false);
+
+  const runLiveSeoCheck = useCallback(async () => {
+    if (seoInFlightRef.current) return;
+    seoInFlightRef.current = true;
+    setSeoLoading(true);
+    setSeoError(null);
+    try {
+      const data = await fetchLiveSeoAuditApi();
+      setSeoReport(data);
+      setSeoCountdown(30);
+    } catch (err: any) {
+      setSeoError(err?.message || 'SEO audit request failed');
+    } finally {
+      setSeoLoading(false);
+      seoInFlightRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    if ((activeTab === 'stats' || activeTab === 'seo') && !seoReport && !seoLoading) {
+      void runLiveSeoCheck();
+    }
+  }, [activeTab, seoReport, seoLoading, runLiveSeoCheck]);
+
+  useEffect(() => {
+    if (!seoAutoRefresh || activeTab !== 'seo') return;
+    const timer = window.setInterval(() => {
+      setSeoCountdown((prev) => {
+        if (prev <= 1) {
+          void runLiveSeoCheck();
+          return 30;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [seoAutoRefresh, activeTab, runLiveSeoCheck]);
 
   // Feedback banner
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -639,6 +694,33 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
         >
           <BookOpen className="w-4 h-4 shrink-0" />
           <span>{copy.tabResources} ({localizedResources.length})</span>
+        </button>
+        <button
+          type="button"
+          id="tab-superadmin-seo"
+          onClick={() => setActiveTab('seo')}
+          className={`px-3.5 sm:px-4 py-2 min-h-[40px] rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
+            activeTab === 'seo' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Globe className="w-4 h-4 shrink-0" />
+          <span>{copy.tabSeo}</span>
+          {seoReport && (
+            <span
+              className={`inline-flex items-center gap-1.5 text-[10px] font-black px-1.5 py-0.5 rounded-md tabular-nums ${
+                seoReport.overallStatus === 'pass'
+                  ? activeTab === 'seo'
+                    ? 'bg-emerald-500/25 text-emerald-200'
+                    : 'bg-emerald-100 text-emerald-800'
+                  : seoReport.overallStatus === 'warn'
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'bg-rose-100 text-rose-800'
+              }`}
+            >
+              <LivePulseDot status={seoReport.overallStatus} size="xs" />
+              <span>{seoReport.overallScore}%</span>
+            </span>
+          )}
         </button>
       </div>
 
@@ -1007,6 +1089,15 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             </div>
           </div>
 
+          <SeoSummaryCard
+            lang={lang}
+            report={seoReport}
+            loading={seoLoading}
+            error={seoError}
+            onRefresh={() => void runLiveSeoCheck()}
+            onOpenMonitor={() => setActiveTab('seo')}
+          />
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-6">
             <div className="bg-white p-4 sm:p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
               <h3 className="font-display font-bold text-sm text-slate-800 flex items-center gap-2">
@@ -1111,6 +1202,26 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             ))}
           </div>
         </div>
+      )}
+
+      {/* TAB 5: REAL-TIME 4-LANGUAGE SEO & INDEXING MONITOR */}
+      {activeTab === 'seo' && (
+        <SeoMonitorPanel
+          lang={lang}
+          report={seoReport}
+          loading={seoLoading}
+          error={seoError}
+          autoRefresh={seoAutoRefresh}
+          countdownSec={seoCountdown}
+          onToggleAutoRefresh={() => {
+            setSeoAutoRefresh((prev) => {
+              const next = !prev;
+              if (next) setSeoCountdown(30);
+              return next;
+            });
+          }}
+          onRunCheck={() => void runLiveSeoCheck()}
+        />
       )}
 
       {/* ADD USER MODAL — Exact Requested Fields */}

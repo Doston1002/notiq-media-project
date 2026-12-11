@@ -46,6 +46,16 @@ import {
   getGroupChatMessageMongooseModel,
   getGroupChatReadStateMongooseModel,
 } from './group-chat.schema.ts';
+import {
+  StoredCourseEnrollmentRecord,
+  StoredCourseJoinRequestRecord,
+  StoredCourseRecord,
+  StoredCourseSessionRecord,
+  getCourseEnrollmentMongooseModel,
+  getCourseJoinRequestMongooseModel,
+  getCourseMongooseModel,
+  getCourseSessionMongooseModel,
+} from './course.schema.ts';
 
 export type DatabaseMode = 'mongodb' | 'local-fallback';
 
@@ -63,6 +73,10 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private chatGroupModel: Model<any> | null = null;
   private groupMsgModel: Model<any> | null = null;
   private groupReadStateModel: Model<any> | null = null;
+  private courseModel: Model<any> | null = null;
+  private courseEnrollmentModel: Model<any> | null = null;
+  private courseJoinRequestModel: Model<any> | null = null;
+  private courseSessionModel: Model<any> | null = null;
 
   private localUsers: StoredUserRecord[] = [];
   private localProgressMap: Record<string, StoredStudentProgressRecord> = {};
@@ -75,6 +89,10 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private localChatGroups: StoredChatGroupRecord[] = [];
   private localGroupMsgs: StoredGroupChatMessageRecord[] = [];
   private localGroupReadStates: Record<string, StoredGroupChatReadStateRecord> = {};
+  private localCourses: StoredCourseRecord[] = [];
+  private localCourseEnrollments: StoredCourseEnrollmentRecord[] = [];
+  private localCourseJoinRequests: StoredCourseJoinRequestRecord[] = [];
+  private localCourseSessions: StoredCourseSessionRecord[] = [];
 
   private readonly dataDir: string;
   private readonly fallbackFilePath: string;
@@ -88,6 +106,10 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private readonly chatGroupsFallbackFilePath: string;
   private readonly groupMsgsFallbackFilePath: string;
   private readonly groupReadStatesFallbackFilePath: string;
+  private readonly coursesFallbackFilePath: string;
+  private readonly courseEnrollmentsFallbackFilePath: string;
+  private readonly courseJoinRequestsFallbackFilePath: string;
+  private readonly courseSessionsFallbackFilePath: string;
 
   constructor() {
     this.dataDir = path.resolve(process.cwd(), '.data');
@@ -102,6 +124,19 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     this.chatGroupsFallbackFilePath = path.resolve(this.dataDir, 'notiq-chat-groups.json');
     this.groupMsgsFallbackFilePath = path.resolve(this.dataDir, 'notiq-group-messages.json');
     this.groupReadStatesFallbackFilePath = path.resolve(this.dataDir, 'notiq-group-read-states.json');
+    this.coursesFallbackFilePath = path.resolve(this.dataDir, 'notiq-courses.json');
+    this.courseEnrollmentsFallbackFilePath = path.resolve(
+      this.dataDir,
+      'notiq-course-enrollments.json'
+    );
+    this.courseJoinRequestsFallbackFilePath = path.resolve(
+      this.dataDir,
+      'notiq-course-join-requests.json'
+    );
+    this.courseSessionsFallbackFilePath = path.resolve(
+      this.dataDir,
+      'notiq-course-sessions.json'
+    );
   }
 
   async onModuleInit(): Promise<void> {
@@ -124,6 +159,10 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         this.chatGroupModel = getChatGroupMongooseModel();
         this.groupMsgModel = getGroupChatMessageMongooseModel();
         this.groupReadStateModel = getGroupChatReadStateMongooseModel();
+        this.courseModel = getCourseMongooseModel();
+        this.courseEnrollmentModel = getCourseEnrollmentMongooseModel();
+        this.courseJoinRequestModel = getCourseJoinRequestMongooseModel();
+        this.courseSessionModel = getCourseSessionMongooseModel();
         this.mode = 'mongodb';
         console.log('[NestJS Database] Connected to MongoDB via MONGODB_URI.');
         return;
@@ -334,6 +373,78 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       console.warn('[NestJS Database] Failed to load local group read states store:', err);
       this.localGroupReadStates = {};
     }
+
+    try {
+      if (fs.existsSync(this.coursesFallbackFilePath)) {
+        const raw = fs.readFileSync(this.coursesFallbackFilePath, 'utf8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          this.localCourses = parsed
+            .filter(
+              (c): c is StoredCourseRecord =>
+                Boolean(c && typeof c.id === 'string' && typeof c.title === 'string')
+            )
+            .map((c) => this.normalizeCourseDoc(c));
+        }
+      }
+    } catch (err) {
+      console.warn('[NestJS Database] Failed to load local courses store:', err);
+      this.localCourses = [];
+    }
+
+    try {
+      if (fs.existsSync(this.courseEnrollmentsFallbackFilePath)) {
+        const raw = fs.readFileSync(this.courseEnrollmentsFallbackFilePath, 'utf8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          this.localCourseEnrollments = parsed
+            .filter(
+              (e): e is StoredCourseEnrollmentRecord =>
+                Boolean(e && typeof e.id === 'string' && typeof e.courseId === 'string')
+            )
+            .map((e) => this.normalizeCourseEnrollmentDoc(e));
+        }
+      }
+    } catch (err) {
+      console.warn('[NestJS Database] Failed to load local course enrollments store:', err);
+      this.localCourseEnrollments = [];
+    }
+
+    try {
+      if (fs.existsSync(this.courseJoinRequestsFallbackFilePath)) {
+        const raw = fs.readFileSync(this.courseJoinRequestsFallbackFilePath, 'utf8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          this.localCourseJoinRequests = parsed
+            .filter(
+              (r): r is StoredCourseJoinRequestRecord =>
+                Boolean(r && typeof r.id === 'string' && typeof r.courseId === 'string')
+            )
+            .map((r) => this.normalizeCourseJoinRequestDoc(r));
+        }
+      }
+    } catch (err) {
+      console.warn('[NestJS Database] Failed to load local course join requests store:', err);
+      this.localCourseJoinRequests = [];
+    }
+
+    try {
+      if (fs.existsSync(this.courseSessionsFallbackFilePath)) {
+        const raw = fs.readFileSync(this.courseSessionsFallbackFilePath, 'utf8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          this.localCourseSessions = parsed
+            .filter(
+              (s): s is StoredCourseSessionRecord =>
+                Boolean(s && typeof s.id === 'string' && typeof s.courseId === 'string')
+            )
+            .map((s) => this.normalizeCourseSessionDoc(s));
+        }
+      }
+    } catch (err) {
+      console.warn('[NestJS Database] Failed to load local course sessions store:', err);
+      this.localCourseSessions = [];
+    }
   }
 
   private ensureDataDir(): void {
@@ -482,6 +593,58 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       );
     } catch (err) {
       console.warn('[NestJS Database] Failed to persist local group read states store:', err);
+    }
+  }
+
+  private persistLocalCourses(): void {
+    try {
+      this.ensureDataDir();
+      fs.writeFileSync(
+        this.coursesFallbackFilePath,
+        JSON.stringify(this.localCourses, null, 2),
+        'utf8'
+      );
+    } catch (err) {
+      console.warn('[NestJS Database] Failed to persist local courses store:', err);
+    }
+  }
+
+  private persistLocalCourseEnrollments(): void {
+    try {
+      this.ensureDataDir();
+      fs.writeFileSync(
+        this.courseEnrollmentsFallbackFilePath,
+        JSON.stringify(this.localCourseEnrollments, null, 2),
+        'utf8'
+      );
+    } catch (err) {
+      console.warn('[NestJS Database] Failed to persist local course enrollments store:', err);
+    }
+  }
+
+  private persistLocalCourseJoinRequests(): void {
+    try {
+      this.ensureDataDir();
+      fs.writeFileSync(
+        this.courseJoinRequestsFallbackFilePath,
+        JSON.stringify(this.localCourseJoinRequests, null, 2),
+        'utf8'
+      );
+    } catch (err) {
+      console.warn('[NestJS Database] Failed to persist local course join requests store:', err);
+    }
+  }
+
+  private persistLocalCourseSessions(): void {
+    try {
+      this.ensureDataDir();
+      fs.writeFileSync(
+        this.courseSessionsFallbackFilePath,
+        JSON.stringify(this.localCourseSessions, null, 2),
+        'utf8'
+      );
+    } catch (err) {
+      console.warn('[NestJS Database] Failed to persist local course sessions store:', err);
     }
   }
 
@@ -1744,6 +1907,535 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     this.localGroupReadStates[key] = record;
     this.persistLocalGroupReadStates();
     return { ...record };
+  }
+
+  // ==================== MULTI-STUDENT HOMEWORK INBOX HELPERS ====================
+
+  async listAssignmentsByStudents(studentIds: string[]): Promise<StoredAssignmentRecord[]> {
+    const cleanIds = Array.from(
+      new Set(studentIds.map((id) => String(id || '').trim()).filter(Boolean))
+    );
+    if (cleanIds.length === 0) return [];
+
+    if (this.mode === 'mongodb' && this.assignmentModel) {
+      const docs = await this.assignmentModel
+        .find({ studentId: { $in: cleanIds } })
+        .sort({ createdAt: -1 })
+        .lean()
+        .exec();
+      return docs.map((d) => this.normalizeAssignmentDoc(d));
+    }
+
+    const idSet = new Set(cleanIds);
+    return this.localAssignments
+      .filter((a) => idSet.has(a.studentId))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((a) => ({ ...a }));
+  }
+
+  async listHomeworkSubmissionsByStudents(
+    studentIds: string[]
+  ): Promise<StoredHomeworkSubmissionRecord[]> {
+    const cleanIds = Array.from(
+      new Set(studentIds.map((id) => String(id || '').trim()).filter(Boolean))
+    );
+    if (cleanIds.length === 0) return [];
+
+    if (this.mode === 'mongodb' && this.homeworkSubModel) {
+      const docs = await this.homeworkSubModel
+        .find({ studentId: { $in: cleanIds } })
+        .sort({ createdAt: -1 })
+        .lean()
+        .exec();
+      return docs.map((d) => this.normalizeHomeworkSubDoc(d));
+    }
+
+    const idSet = new Set(cleanIds);
+    return this.localHomeworkSubs
+      .filter((h) => idSet.has(h.studentId))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((h) => ({ ...h }));
+  }
+
+  // ==================== COURSES, ENROLLMENTS, REQUESTS & SESSIONS ====================
+
+  private normalizeCourseDoc(doc: any): StoredCourseRecord {
+    const obj = typeof doc?.toObject === 'function' ? doc.toObject() : doc;
+    return {
+      id: String(obj.id),
+      teacherId: String(obj.teacherId || ''),
+      teacherName: String(obj.teacherName || ''),
+      title: String(obj.title || ''),
+      description: String(obj.description || ''),
+      visibility: obj.visibility === 'closed' ? 'closed' : 'open',
+      status:
+        obj.status === 'draft' || obj.status === 'archived' ? obj.status : 'published',
+      lang: parseBackendLanguage(obj.lang),
+      targetSound: String(obj.targetSound || 'ALL'),
+      level:
+        obj.level === 'orta' || obj.level === 'yuqori' ? obj.level : 'boshlangich',
+      coverAccent:
+        obj.coverAccent === 'indigo' ||
+        obj.coverAccent === 'amber' ||
+        obj.coverAccent === 'sky' ||
+        obj.coverAccent === 'rose'
+          ? obj.coverAccent
+          : 'emerald',
+      inviteCode: String(obj.inviteCode || ''),
+      linkedGroupId: obj.linkedGroupId ? String(obj.linkedGroupId) : undefined,
+      modules: Array.isArray(obj.modules)
+        ? obj.modules.map((m: any, mIdx: number) => ({
+            id: String(m.id || `mod-${mIdx + 1}`),
+            title: String(m.title || ''),
+            description: String(m.description || ''),
+            order: typeof m.order === 'number' ? m.order : mIdx,
+            lessons: Array.isArray(m.lessons)
+              ? m.lessons.map((l: any, lIdx: number) => ({
+                  id: String(l.id || `les-${mIdx + 1}-${lIdx + 1}`),
+                  title: String(l.title || ''),
+                  summary: String(l.summary || ''),
+                  contentText: String(l.contentText || ''),
+                  videoUrl: l.videoUrl ? String(l.videoUrl) : undefined,
+                  audioDataUrl: l.audioDataUrl ? String(l.audioDataUrl) : undefined,
+                  audioDurationSec:
+                    typeof l.audioDurationSec === 'number' && l.audioDurationSec > 0
+                      ? l.audioDurationSec
+                      : undefined,
+                  linkedExerciseView: l.linkedExerciseView
+                    ? String(l.linkedExerciseView)
+                    : undefined,
+                  targetSound: l.targetSound ? String(l.targetSound) : undefined,
+                  homeworkPrompt: l.homeworkPrompt ? String(l.homeworkPrompt) : undefined,
+                  durationMin:
+                    typeof l.durationMin === 'number' && l.durationMin > 0
+                      ? l.durationMin
+                      : 15,
+                  order: typeof l.order === 'number' ? l.order : lIdx,
+                }))
+              : [],
+          }))
+        : [],
+      announcements: Array.isArray(obj.announcements)
+        ? obj.announcements.map((a: any) => ({
+            id: String(a.id),
+            authorId: String(a.authorId || ''),
+            authorName: String(a.authorName || ''),
+            text: String(a.text || ''),
+            pinned: Boolean(a.pinned),
+            broadcastToGroup: Boolean(a.broadcastToGroup),
+            createdAt: String(a.createdAt || new Date().toISOString()),
+          }))
+        : [],
+      createdAt: String(obj.createdAt || new Date().toISOString()),
+      updatedAt: String(obj.updatedAt || obj.createdAt || new Date().toISOString()),
+    };
+  }
+
+  private normalizeCourseEnrollmentDoc(doc: any): StoredCourseEnrollmentRecord {
+    const obj = typeof doc?.toObject === 'function' ? doc.toObject() : doc;
+    return {
+      id: String(obj.id),
+      courseId: String(obj.courseId),
+      studentId: String(obj.studentId),
+      enrolledById: String(obj.enrolledById || ''),
+      joinMethod:
+        obj.joinMethod === 'teacher_added' ||
+        obj.joinMethod === 'invite_code' ||
+        obj.joinMethod === 'request_approved'
+          ? obj.joinMethod
+          : 'open',
+      completedLessonIds: Array.isArray(obj.completedLessonIds)
+        ? Array.from(new Set(obj.completedLessonIds.map(String)))
+        : [],
+      progressPercent:
+        typeof obj.progressPercent === 'number'
+          ? Math.max(0, Math.min(100, Math.round(obj.progressPercent)))
+          : 0,
+      averageScore: typeof obj.averageScore === 'number' ? obj.averageScore : undefined,
+      certificateCode: obj.certificateCode ? String(obj.certificateCode) : undefined,
+      certificateIssuedAt: obj.certificateIssuedAt ? String(obj.certificateIssuedAt) : undefined,
+      enrolledAt: String(obj.enrolledAt || new Date().toISOString()),
+      updatedAt: String(obj.updatedAt || obj.enrolledAt || new Date().toISOString()),
+    };
+  }
+
+  private normalizeCourseJoinRequestDoc(doc: any): StoredCourseJoinRequestRecord {
+    const obj = typeof doc?.toObject === 'function' ? doc.toObject() : doc;
+    return {
+      id: String(obj.id),
+      courseId: String(obj.courseId),
+      requesterId: String(obj.requesterId),
+      requesterRole: obj.requesterRole as BackendUserRole,
+      requesterName: String(obj.requesterName || ''),
+      studentId: String(obj.studentId),
+      studentName: String(obj.studentName || ''),
+      note: String(obj.note || ''),
+      status:
+        obj.status === 'approved' || obj.status === 'rejected' ? obj.status : 'pending',
+      reviewedById: obj.reviewedById ? String(obj.reviewedById) : undefined,
+      reviewedAt: obj.reviewedAt ? String(obj.reviewedAt) : undefined,
+      createdAt: String(obj.createdAt || new Date().toISOString()),
+    };
+  }
+
+  private normalizeCourseSessionDoc(doc: any): StoredCourseSessionRecord {
+    const obj = typeof doc?.toObject === 'function' ? doc.toObject() : doc;
+    const rawAttendance =
+      obj.attendance && typeof obj.attendance === 'object' && !Array.isArray(obj.attendance)
+        ? obj.attendance
+        : {};
+    const attendance: Record<string, 'present' | 'absent' | 'late'> = {};
+    for (const [k, v] of Object.entries(rawAttendance)) {
+      if (v === 'present' || v === 'absent' || v === 'late') {
+        attendance[String(k)] = v;
+      }
+    }
+    return {
+      id: String(obj.id),
+      courseId: String(obj.courseId),
+      teacherId: String(obj.teacherId || ''),
+      title: String(obj.title || ''),
+      scheduledDate: String(obj.scheduledDate || ''),
+      startTime: String(obj.startTime || '10:00'),
+      durationMin:
+        typeof obj.durationMin === 'number' && obj.durationMin > 0 ? obj.durationMin : 30,
+      mode: obj.mode === 'offline' ? 'offline' : 'online',
+      meetingUrl: obj.meetingUrl ? String(obj.meetingUrl) : undefined,
+      notes: obj.notes ? String(obj.notes) : undefined,
+      attendance,
+      createdAt: String(obj.createdAt || new Date().toISOString()),
+      updatedAt: String(obj.updatedAt || obj.createdAt || new Date().toISOString()),
+    };
+  }
+
+  async listAllCourses(): Promise<StoredCourseRecord[]> {
+    if (this.mode === 'mongodb' && this.courseModel) {
+      const docs = await this.courseModel.find({}).sort({ updatedAt: -1 }).lean().exec();
+      return docs.map((d) => this.normalizeCourseDoc(d));
+    }
+    return [...this.localCourses]
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .map((c) => this.normalizeCourseDoc(c));
+  }
+
+  async findCourseById(courseId: string): Promise<StoredCourseRecord | null> {
+    const cleanId = String(courseId || '').trim();
+    if (!cleanId) return null;
+    if (this.mode === 'mongodb' && this.courseModel) {
+      const doc = await this.courseModel.findOne({ id: cleanId }).lean().exec();
+      return doc ? this.normalizeCourseDoc(doc) : null;
+    }
+    const found = this.localCourses.find((c) => c.id === cleanId);
+    return found ? this.normalizeCourseDoc(found) : null;
+  }
+
+  async findCourseByInviteCode(code: string): Promise<StoredCourseRecord | null> {
+    const cleanCode = String(code || '').trim().toUpperCase();
+    if (!cleanCode) return null;
+    if (this.mode === 'mongodb' && this.courseModel) {
+      const doc = await this.courseModel.findOne({ inviteCode: cleanCode }).lean().exec();
+      return doc ? this.normalizeCourseDoc(doc) : null;
+    }
+    const found = this.localCourses.find((c) => c.inviteCode.toUpperCase() === cleanCode);
+    return found ? this.normalizeCourseDoc(found) : null;
+  }
+
+  async createCourse(record: StoredCourseRecord): Promise<StoredCourseRecord> {
+    const normalized = this.normalizeCourseDoc(record);
+    if (this.mode === 'mongodb' && this.courseModel) {
+      const created = await this.courseModel.create(normalized);
+      return this.normalizeCourseDoc(created);
+    }
+    this.localCourses = [normalized, ...this.localCourses];
+    this.persistLocalCourses();
+    return this.normalizeCourseDoc(normalized);
+  }
+
+  async updateCourse(
+    courseId: string,
+    patch: Partial<StoredCourseRecord>
+  ): Promise<StoredCourseRecord | null> {
+    const cleanId = String(courseId || '').trim();
+    if (!cleanId) return null;
+    const safePatch: Partial<StoredCourseRecord> = {
+      ...patch,
+      updatedAt: patch.updatedAt || new Date().toISOString(),
+    };
+    delete (safePatch as any).id;
+
+    if (this.mode === 'mongodb' && this.courseModel) {
+      const updated = await this.courseModel
+        .findOneAndUpdate({ id: cleanId }, { $set: safePatch }, { new: true })
+        .lean()
+        .exec();
+      return updated ? this.normalizeCourseDoc(updated) : null;
+    }
+
+    const idx = this.localCourses.findIndex((c) => c.id === cleanId);
+    if (idx < 0) return null;
+    const merged = this.normalizeCourseDoc({
+      ...this.localCourses[idx],
+      ...safePatch,
+      id: cleanId,
+    });
+    this.localCourses[idx] = merged;
+    this.persistLocalCourses();
+    return this.normalizeCourseDoc(merged);
+  }
+
+  async deleteCourse(courseId: string): Promise<boolean> {
+    const cleanId = String(courseId || '').trim();
+    if (!cleanId) return false;
+    if (this.mode === 'mongodb' && this.courseModel) {
+      const res = await this.courseModel.deleteOne({ id: cleanId }).exec();
+      if (this.courseEnrollmentModel) {
+        await this.courseEnrollmentModel.deleteMany({ courseId: cleanId }).exec();
+      }
+      if (this.courseJoinRequestModel) {
+        await this.courseJoinRequestModel.deleteMany({ courseId: cleanId }).exec();
+      }
+      if (this.courseSessionModel) {
+        await this.courseSessionModel.deleteMany({ courseId: cleanId }).exec();
+      }
+      return (res.deletedCount || 0) > 0;
+    }
+
+    const prevLen = this.localCourses.length;
+    this.localCourses = this.localCourses.filter((c) => c.id !== cleanId);
+    if (this.localCourses.length === prevLen) return false;
+    this.localCourseEnrollments = this.localCourseEnrollments.filter(
+      (e) => e.courseId !== cleanId
+    );
+    this.localCourseJoinRequests = this.localCourseJoinRequests.filter(
+      (r) => r.courseId !== cleanId
+    );
+    this.localCourseSessions = this.localCourseSessions.filter((s) => s.courseId !== cleanId);
+    this.persistLocalCourses();
+    this.persistLocalCourseEnrollments();
+    this.persistLocalCourseJoinRequests();
+    this.persistLocalCourseSessions();
+    return true;
+  }
+
+  async listEnrollmentsByCourse(courseId: string): Promise<StoredCourseEnrollmentRecord[]> {
+    const cleanId = String(courseId || '').trim();
+    if (!cleanId) return [];
+    if (this.mode === 'mongodb' && this.courseEnrollmentModel) {
+      const docs = await this.courseEnrollmentModel
+        .find({ courseId: cleanId })
+        .sort({ enrolledAt: -1 })
+        .lean()
+        .exec();
+      return docs.map((d) => this.normalizeCourseEnrollmentDoc(d));
+    }
+    return this.localCourseEnrollments
+      .filter((e) => e.courseId === cleanId)
+      .sort((a, b) => b.enrolledAt.localeCompare(a.enrolledAt))
+      .map((e) => this.normalizeCourseEnrollmentDoc(e));
+  }
+
+  async listAllCourseEnrollments(): Promise<StoredCourseEnrollmentRecord[]> {
+    if (this.mode === 'mongodb' && this.courseEnrollmentModel) {
+      const docs = await this.courseEnrollmentModel.find({}).lean().exec();
+      return docs.map((d) => this.normalizeCourseEnrollmentDoc(d));
+    }
+    return this.localCourseEnrollments.map((e) => this.normalizeCourseEnrollmentDoc(e));
+  }
+
+  async findCourseEnrollment(
+    courseId: string,
+    studentId: string
+  ): Promise<StoredCourseEnrollmentRecord | null> {
+    const cId = String(courseId || '').trim();
+    const sId = String(studentId || '').trim();
+    if (!cId || !sId) return null;
+    if (this.mode === 'mongodb' && this.courseEnrollmentModel) {
+      const doc = await this.courseEnrollmentModel
+        .findOne({ courseId: cId, studentId: sId })
+        .lean()
+        .exec();
+      return doc ? this.normalizeCourseEnrollmentDoc(doc) : null;
+    }
+    const found = this.localCourseEnrollments.find(
+      (e) => e.courseId === cId && e.studentId === sId
+    );
+    return found ? this.normalizeCourseEnrollmentDoc(found) : null;
+  }
+
+  async upsertCourseEnrollment(
+    record: StoredCourseEnrollmentRecord
+  ): Promise<StoredCourseEnrollmentRecord> {
+    const normalized = this.normalizeCourseEnrollmentDoc(record);
+    if (this.mode === 'mongodb' && this.courseEnrollmentModel) {
+      const updated = await this.courseEnrollmentModel
+        .findOneAndUpdate(
+          { courseId: normalized.courseId, studentId: normalized.studentId },
+          { $set: normalized },
+          { upsert: true, new: true }
+        )
+        .lean()
+        .exec();
+      return this.normalizeCourseEnrollmentDoc(updated);
+    }
+
+    const idx = this.localCourseEnrollments.findIndex(
+      (e) => e.courseId === normalized.courseId && e.studentId === normalized.studentId
+    );
+    if (idx >= 0) {
+      this.localCourseEnrollments[idx] = normalized;
+    } else {
+      this.localCourseEnrollments = [normalized, ...this.localCourseEnrollments];
+    }
+    this.persistLocalCourseEnrollments();
+    return this.normalizeCourseEnrollmentDoc(normalized);
+  }
+
+  async deleteCourseEnrollment(courseId: string, studentId: string): Promise<boolean> {
+    const cId = String(courseId || '').trim();
+    const sId = String(studentId || '').trim();
+    if (!cId || !sId) return false;
+    if (this.mode === 'mongodb' && this.courseEnrollmentModel) {
+      const res = await this.courseEnrollmentModel
+        .deleteOne({ courseId: cId, studentId: sId })
+        .exec();
+      return (res.deletedCount || 0) > 0;
+    }
+    const prev = this.localCourseEnrollments.length;
+    this.localCourseEnrollments = this.localCourseEnrollments.filter(
+      (e) => !(e.courseId === cId && e.studentId === sId)
+    );
+    if (this.localCourseEnrollments.length < prev) {
+      this.persistLocalCourseEnrollments();
+      return true;
+    }
+    return false;
+  }
+
+  async listAllCourseJoinRequests(): Promise<StoredCourseJoinRequestRecord[]> {
+    if (this.mode === 'mongodb' && this.courseJoinRequestModel) {
+      const docs = await this.courseJoinRequestModel
+        .find({})
+        .sort({ createdAt: -1 })
+        .lean()
+        .exec();
+      return docs.map((d) => this.normalizeCourseJoinRequestDoc(d));
+    }
+    return [...this.localCourseJoinRequests]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((r) => this.normalizeCourseJoinRequestDoc(r));
+  }
+
+  async createCourseJoinRequest(
+    record: StoredCourseJoinRequestRecord
+  ): Promise<StoredCourseJoinRequestRecord> {
+    const normalized = this.normalizeCourseJoinRequestDoc(record);
+    if (this.mode === 'mongodb' && this.courseJoinRequestModel) {
+      const created = await this.courseJoinRequestModel.create(normalized);
+      return this.normalizeCourseJoinRequestDoc(created);
+    }
+    this.localCourseJoinRequests = [normalized, ...this.localCourseJoinRequests];
+    this.persistLocalCourseJoinRequests();
+    return this.normalizeCourseJoinRequestDoc(normalized);
+  }
+
+  async updateCourseJoinRequest(
+    requestId: string,
+    patch: Partial<StoredCourseJoinRequestRecord>
+  ): Promise<StoredCourseJoinRequestRecord | null> {
+    const cleanId = String(requestId || '').trim();
+    if (!cleanId) return null;
+    if (this.mode === 'mongodb' && this.courseJoinRequestModel) {
+      const updated = await this.courseJoinRequestModel
+        .findOneAndUpdate({ id: cleanId }, { $set: patch }, { new: true })
+        .lean()
+        .exec();
+      return updated ? this.normalizeCourseJoinRequestDoc(updated) : null;
+    }
+    const idx = this.localCourseJoinRequests.findIndex((r) => r.id === cleanId);
+    if (idx < 0) return null;
+    const merged = this.normalizeCourseJoinRequestDoc({
+      ...this.localCourseJoinRequests[idx],
+      ...patch,
+      id: cleanId,
+    });
+    this.localCourseJoinRequests[idx] = merged;
+    this.persistLocalCourseJoinRequests();
+    return this.normalizeCourseJoinRequestDoc(merged);
+  }
+
+  async listAllCourseSessions(): Promise<StoredCourseSessionRecord[]> {
+    if (this.mode === 'mongodb' && this.courseSessionModel) {
+      const docs = await this.courseSessionModel
+        .find({})
+        .sort({ scheduledDate: 1, startTime: 1 })
+        .lean()
+        .exec();
+      return docs.map((d) => this.normalizeCourseSessionDoc(d));
+    }
+    return [...this.localCourseSessions]
+      .sort((a, b) => `${a.scheduledDate} ${a.startTime}`.localeCompare(`${b.scheduledDate} ${b.startTime}`))
+      .map((s) => this.normalizeCourseSessionDoc(s));
+  }
+
+  async createCourseSession(
+    record: StoredCourseSessionRecord
+  ): Promise<StoredCourseSessionRecord> {
+    const normalized = this.normalizeCourseSessionDoc(record);
+    if (this.mode === 'mongodb' && this.courseSessionModel) {
+      const created = await this.courseSessionModel.create(normalized);
+      return this.normalizeCourseSessionDoc(created);
+    }
+    this.localCourseSessions = [...this.localCourseSessions, normalized];
+    this.persistLocalCourseSessions();
+    return this.normalizeCourseSessionDoc(normalized);
+  }
+
+  async updateCourseSession(
+    sessionId: string,
+    patch: Partial<StoredCourseSessionRecord>
+  ): Promise<StoredCourseSessionRecord | null> {
+    const cleanId = String(sessionId || '').trim();
+    if (!cleanId) return null;
+    const safePatch: Partial<StoredCourseSessionRecord> = {
+      ...patch,
+      updatedAt: patch.updatedAt || new Date().toISOString(),
+    };
+    delete (safePatch as any).id;
+
+    if (this.mode === 'mongodb' && this.courseSessionModel) {
+      const updated = await this.courseSessionModel
+        .findOneAndUpdate({ id: cleanId }, { $set: safePatch }, { new: true })
+        .lean()
+        .exec();
+      return updated ? this.normalizeCourseSessionDoc(updated) : null;
+    }
+
+    const idx = this.localCourseSessions.findIndex((s) => s.id === cleanId);
+    if (idx < 0) return null;
+    const merged = this.normalizeCourseSessionDoc({
+      ...this.localCourseSessions[idx],
+      ...safePatch,
+      id: cleanId,
+    });
+    this.localCourseSessions[idx] = merged;
+    this.persistLocalCourseSessions();
+    return this.normalizeCourseSessionDoc(merged);
+  }
+
+  async deleteCourseSession(sessionId: string): Promise<boolean> {
+    const cleanId = String(sessionId || '').trim();
+    if (!cleanId) return false;
+    if (this.mode === 'mongodb' && this.courseSessionModel) {
+      const res = await this.courseSessionModel.deleteOne({ id: cleanId }).exec();
+      return (res.deletedCount || 0) > 0;
+    }
+    const prev = this.localCourseSessions.length;
+    this.localCourseSessions = this.localCourseSessions.filter((s) => s.id !== cleanId);
+    if (this.localCourseSessions.length < prev) {
+      this.persistLocalCourseSessions();
+      return true;
+    }
+    return false;
   }
 }
 

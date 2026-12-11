@@ -8,6 +8,8 @@ import { Inject } from '@nestjs/common';
 import { OnGatewayConnection, WebSocketGateway } from '@nestjs/websockets';
 import type { WebSocket } from 'ws';
 import { GeminiService } from '../gemini/gemini.service.ts';
+import { classifyGeminiError } from '../gemini/gemini-error.util.ts';
+import { resolveAppLanguage } from '../gemini/multilang-speech.util.ts';
 
 /**
  * NestJS WebSocket Gateway for Gemini Live Voice conversation (`/ws/live`).
@@ -18,6 +20,12 @@ export class GeminiLiveGateway implements OnGatewayConnection {
     @Inject(GeminiService) private readonly geminiService: GeminiService
   ) {}
 
+  private safeSend(clientWs: WebSocket, payload: Record<string, unknown>): void {
+    if (clientWs.readyState === clientWs.OPEN) {
+      clientWs.send(JSON.stringify(payload));
+    }
+  }
+
   async handleConnection(
     clientWs: WebSocket,
     request?: http.IncomingMessage
@@ -26,9 +34,11 @@ export class GeminiLiveGateway implements OnGatewayConnection {
       request?.url || '',
       `http://${request?.headers?.host || 'localhost'}`
     );
-    const langParam = parsedReqUrl.searchParams.get('lang') || 'uz';
+    const resolvedLang = resolveAppLanguage(
+      parsedReqUrl.searchParams.get('lang') || 'uz'
+    );
     console.log(
-      `[NestJS Live Gateway] Client connected to Notiq-Kids Live Voice WebSocket (lang=${langParam})`
+      `[NestJS Live Gateway] Client connected to Notiq-Kids Live Voice WebSocket (lang=${resolvedLang})`
     );
 
     try {
@@ -37,40 +47,48 @@ export class GeminiLiveGateway implements OnGatewayConnection {
           onmessage: (message) => {
             const content = message.serverContent;
             if (content?.inputTranscription?.text) {
-              clientWs.send(
-                JSON.stringify({
-                  inputTranscript: content.inputTranscription.text,
-                })
-              );
+              this.safeSend(clientWs, {
+                inputTranscript: content.inputTranscription.text,
+              });
             }
             if (content?.outputTranscription?.text) {
-              clientWs.send(
-                JSON.stringify({
-                  outputTranscript: content.outputTranscription.text,
-                })
-              );
+              this.safeSend(clientWs, {
+                outputTranscript: content.outputTranscription.text,
+              });
             }
             for (const part of content?.modelTurn?.parts ?? []) {
               if (part.inlineData?.data) {
-                clientWs.send(JSON.stringify({ audio: part.inlineData.data }));
+                this.safeSend(clientWs, { audio: part.inlineData.data });
               }
             }
             if (content?.interrupted) {
-              clientWs.send(JSON.stringify({ interrupted: true }));
+              this.safeSend(clientWs, { interrupted: true });
             }
           },
           onerror: (err) => {
-            console.error('[NestJS Live Gateway] Session Error:', err);
-            clientWs.send(
-              JSON.stringify({ error: err?.message || 'Live session error' })
+            const normalized = classifyGeminiError(err, resolvedLang);
+            console.error(
+              `[NestJS Live Gateway] Session Error (${normalized.code}):`,
+              err?.message || err
             );
+            this.safeSend(clientWs, {
+              error: normalized.error,
+              code: normalized.code,
+              retryable: normalized.retryable,
+            });
           },
           onclose: () => {
-            clientWs.send(JSON.stringify({ closed: true }));
+            this.safeSend(clientWs, { closed: true });
           },
         },
-        langParam
+        resolvedLang
       );
+
+      this.safeSend(clientWs, {
+        ready: true,
+        lang: resolvedLang,
+        model: 'gemini-4-live',
+      });
 
       clientWs.on('message', (rawData) => {
         try {
@@ -103,17 +121,21 @@ export class GeminiLiveGateway implements OnGatewayConnection {
         }
       });
     } catch (err: any) {
+      const normalized = classifyGeminiError(err, resolvedLang);
       console.error(
-        '[NestJS Live Gateway] Failed to initialize live voice session:',
-        err
+        `[NestJS Live Gateway] Failed to initialize live voice session (${normalized.code}):`,
+        err?.message || err
       );
-      clientWs.send(
-        JSON.stringify({
-          error:
-            err?.message ||
-            'Jonli ovozli sessiyani ishga tushirib bo‘lmadi',
-        })
-      );
+      this.safeSend(clientWs, {
+        error: normalized.error,
+        code: normalized.code,
+        retryable: normalized.retryable,
+      });
+      try {
+        clientWs.close();
+      } catch {
+        // ignore close race
+      }
     }
   }
 }

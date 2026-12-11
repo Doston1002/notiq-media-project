@@ -662,6 +662,71 @@ export class StudentsService {
     return this.db.listHomeworkSubmissionsByStudent(studentDoc.id);
   }
 
+  async getTeacherHomeworkInbox(actor: PublicUserRecord): Promise<{
+    items: Array<
+      StoredHomeworkSubmissionRecord & {
+        studentName: string;
+        studentAvatar: string;
+        assignmentTitle: string;
+        assignmentType: string;
+        targetSound?: string;
+        dueDate: string;
+      }
+    >;
+    pendingCount: number;
+    reviewedCount: number;
+  }> {
+    if (actor.role !== 'teacher' && actor.role !== 'superadmin') {
+      throw new ForbiddenException('Faqat logoped/ustoz yoki SuperAdmin kirishi mumkin');
+    }
+
+    const allUsers = await this.db.findAll();
+    const myStudents = allUsers.filter((u) => {
+      if (u.role !== 'student') return false;
+      if (actor.role === 'superadmin') return true;
+      return (
+        u.assignedTeacherId === actor.id ||
+        (actor.assignedStudentIds || []).includes(u.id)
+      );
+    });
+    const studentMap = new Map(myStudents.map((s) => [s.id, s]));
+    const studentIds = myStudents.map((s) => s.id);
+    if (studentIds.length === 0) {
+      return { items: [], pendingCount: 0, reviewedCount: 0 };
+    }
+
+    const [submissions, assignments] = await Promise.all([
+      this.db.listHomeworkSubmissionsByStudents(studentIds),
+      this.db.listAssignmentsByStudents(studentIds),
+    ]);
+    const assignmentMap = new Map(assignments.map((a) => [a.id, a]));
+
+    const items = submissions
+      .map((sub) => {
+        const st = studentMap.get(sub.studentId);
+        const asg = assignmentMap.get(sub.assignmentId);
+        return {
+          ...sub,
+          studentName: st?.name || sub.submittedByName || 'O‘quvchi',
+          studentAvatar: st?.avatar || '👦',
+          assignmentTitle: asg?.title || 'Uyga vazifa',
+          assignmentType: asg?.type || 'pronunciation',
+          targetSound: asg?.targetSound,
+          dueDate: asg?.dueDate || '',
+        };
+      })
+      .sort((a, b) => {
+        if (a.status !== b.status) {
+          return a.status === 'submitted' ? -1 : 1;
+        }
+        return b.createdAt.localeCompare(a.createdAt);
+      });
+
+    const pendingCount = items.filter((i) => i.status === 'submitted').length;
+    const reviewedCount = items.length - pendingCount;
+    return { items, pendingCount, reviewedCount };
+  }
+
   async submitHomeworkAudio(
     actor: PublicUserRecord,
     studentId: string,

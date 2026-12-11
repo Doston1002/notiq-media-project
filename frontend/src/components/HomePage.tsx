@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { AudioButton } from './AudioButton';
 import { AudioWarmUp } from './AudioWarmUp';
+import { LocalizedFaqSection } from './LocalizedFaqSection';
 import { useAppLanguage } from '../i18n';
 import {
   getArticulationGroups,
@@ -1003,6 +1004,9 @@ export const HomePage: React.FC<HomePageProps> = ({
 
         </div>
       </section>
+
+      {/* Visible Multilingual FAQ & Regional SEO Section */}
+      <LocalizedFaqSection onNavigate={onNavigate} isMobile={isMobile} />
 
     </div>
   );

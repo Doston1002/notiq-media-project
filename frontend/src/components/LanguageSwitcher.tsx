@@ -72,11 +72,17 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({
         aria-label={t('app.selectLanguage')}
         aria-expanded={open}
         aria-haspopup="listbox"
-        className={`inline-flex items-center gap-1.5 rounded-xl border border-amber-200/90 bg-white hover:bg-amber-50/80 text-slate-800 font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-          compact ? 'h-9 px-2.5 text-xs' : 'h-9 px-2.5 text-xs'
+        className={`inline-flex items-center rounded-xl border border-amber-200/90 bg-white hover:bg-amber-50/80 text-slate-800 font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+          compact
+            ? 'h-8 px-1.5 gap-1 text-[11px]'
+            : 'h-8 px-1.5 gap-1 text-[11px] sm:h-9 sm:px-2.5 sm:gap-1.5 sm:text-xs'
         }`}
       >
-        <Globe className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+        <Globe
+          className={`w-3.5 h-3.5 text-amber-600 shrink-0 ${
+            compact ? 'hidden' : 'hidden sm:block'
+          }`}
+        />
         <span>{option.shortCode}</span>
         {!compact && (
           <span className="hidden 2xl:inline text-slate-500 font-semibold">
@@ -84,9 +90,9 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({
           </span>
         )}
         <ChevronDown
-          className={`w-3.5 h-3.5 text-slate-400 transition-transform shrink-0 ${
-            open ? 'rotate-180' : ''
-          }`}
+          className={`text-slate-400 transition-transform shrink-0 ${
+            compact ? 'w-3 h-3' : 'w-3 h-3 sm:w-3.5 sm:h-3.5'
+          } ${open ? 'rotate-180' : ''}`}
         />
       </button>
 
@@ -94,7 +100,7 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({
         <div
           role="listbox"
           aria-label={t('app.selectLanguage')}
-          className={`absolute top-full mt-2 w-48 rounded-2xl bg-white border border-amber-200/90 shadow-xl py-1.5 z-50 ${
+          className={`absolute top-full mt-2 w-48 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-white border border-amber-200/90 shadow-xl py-1.5 z-50 ${
             align === 'right' ? 'right-0' : 'left-0'
           }`}
         >

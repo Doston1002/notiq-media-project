@@ -79,6 +79,12 @@ export class StudentsController {
     return { students };
   }
 
+  @Get('teacher-homework-inbox')
+  @Roles('teacher', 'superadmin')
+  async getTeacherHomeworkInbox(@Req() req: AuthenticatedRequest) {
+    return this.studentsService.getTeacherHomeworkInbox(req.user!);
+  }
+
   @Post(':studentId/assignments')
   @Roles('teacher', 'superadmin')
   async createAssignment(

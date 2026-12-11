@@ -11,6 +11,8 @@ import { StudentsModule } from './students/students.module.ts';
 import { GeminiModule } from './gemini/gemini.module.ts';
 import { RealtimeModule } from './realtime/realtime.module.ts';
 import { GroupsModule } from './groups/groups.module.ts';
+import { SeoAuditModule } from './seo/seo-audit.module.ts';
+import { CoursesModule } from './courses/courses.module.ts';
 
 @Module({
   imports: [
@@ -21,6 +23,8 @@ import { GroupsModule } from './groups/groups.module.ts';
     GeminiModule,
     RealtimeModule,
     GroupsModule,
+    SeoAuditModule,
+    CoursesModule,
   ],
 })
 export class AppModule {}

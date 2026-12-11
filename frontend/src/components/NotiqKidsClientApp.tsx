@@ -215,6 +215,13 @@ const ChatWorkspaceView = dynamic(
   () => retryDynamicImport(() => import('./ChatWorkspaceView')).then((m) => m.ChatWorkspaceView),
   { loading: ViewChunkFallback }
 );
+const StudentCoursesView = dynamic(
+  () =>
+    retryDynamicImport(() => import('./courses/StudentCoursesView')).then(
+      (m) => m.StudentCoursesView
+    ),
+  { loading: ViewChunkFallback }
+);
 
 // Lazy-loaded Modals (loaded on demand when opened, with automatic ChunkLoadError retry)
 const NotificationCenterModal = dynamic(
@@ -299,7 +306,7 @@ const getDefaultViewForRole = (role: UserRole): ViewMode => {
 
 const isViewAllowedForRole = (view: ViewMode, role: UserRole): boolean => {
   if (role === 'superadmin') {
-    return ['superadmin_dashboard', 'kutubxona', 'chat'].includes(view);
+    return ['superadmin_dashboard', 'kutubxona', 'chat', 'kurslar'].includes(view);
   }
   if (role === 'teacher') {
     return [
@@ -317,10 +324,11 @@ const isViewAllowedForRole = (view: ViewMode, role: UserRole): boolean => {
       'tez_aytish',
       'reja',
       'chat',
+      'kurslar',
     ].includes(view);
   }
   if (role === 'parent') {
-    return ['parent_dashboard', 'natijalar', 'hikoyachalar', 'reja', 'chat'].includes(view);
+    return ['parent_dashboard', 'natijalar', 'hikoyachalar', 'reja', 'chat', 'kurslar'].includes(view);
   }
   return [
     'home',
@@ -339,6 +347,7 @@ const isViewAllowedForRole = (view: ViewMode, role: UserRole): boolean => {
     'reja',
     'dost',
     'chat',
+    'kurslar',
   ].includes(view);
 };
 
@@ -2024,6 +2033,21 @@ function NotiqKidsAppInner({ initialLang }: NotiqKidsClientAppProps) {
           isMobile={viewMode === 'mobile'}
           initialGroupId={targetChatGroupId}
           onInitialGroupHandled={() => setTargetChatGroupId(null)}
+        />
+      )}
+
+      {currentView === 'kurslar' && (
+        <StudentCoursesView
+          lang={activeLocale}
+          currentUser={currentUser}
+          childrenOverview={parentChildrenOverview}
+          selectedChildId={selectedParentChildId}
+          onSelectChild={setSelectedParentChildId}
+          onNavigate={handleNavigate}
+          onOpenGroupChat={(groupId) => {
+            setTargetChatGroupId(groupId);
+            handleNavigate('chat');
+          }}
         />
       )}
     </>

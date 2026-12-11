@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 
 export type ParentMobileSection = 'overview' | 'live' | 'analytics' | 'schedule';
-export type TeacherMobileSection = 'students' | 'analytics' | 'assignments' | 'parents';
+export type TeacherMobileSection = 'courses' | 'students' | 'inbox' | 'analytics' | 'assignments' | 'parents';
 
 interface MobileBottomNavProps {
   currentView: ViewType;
@@ -39,12 +39,14 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   currentUser,
   parentMobileSection = 'overview',
   onSelectParentMobileSection,
-  teacherMobileSection = 'students',
+  teacherMobileSection = 'courses',
   onSelectTeacherMobileSection,
   unreadChatCount = 0,
 }) => {
-  const { t } = useAppLanguage();
+  const { lang, t } = useAppLanguage();
   const role = currentUser?.role || 'student';
+  const coursesLabel =
+    lang === 'ru' ? 'Курсы' : lang === 'en' ? 'Courses' : lang === 'kaa' ? 'Курслар' : 'Kurslar';
 
   const navItems: {
     key: string;
@@ -88,37 +90,35 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     if (role === 'teacher') {
       return [
         {
+          key: 'teacher_courses',
+          label: coursesLabel,
+          icon: BookOpen,
+          isActive: currentView === 'logoped' && teacherMobileSection === 'courses',
+          activeColor: 'text-emerald-600',
+          onPress: () => {
+            onSelectTeacherMobileSection?.('courses');
+            if (currentView !== 'logoped') onNavigate('logoped');
+          },
+        },
+        {
           key: 'teacher_students',
           label: t('dashboards.studentsList'),
           icon: UserCheck,
           isActive: currentView === 'logoped' && teacherMobileSection === 'students',
-          activeColor: 'text-emerald-600',
+          activeColor: 'text-sky-600',
           onPress: () => {
             onSelectTeacherMobileSection?.('students');
             if (currentView !== 'logoped') onNavigate('logoped');
           },
         },
         {
-          key: 'teacher_analytics',
-          label: t('nav.natijalar'),
-          icon: BarChart3,
-          isActive:
-            (currentView === 'logoped' && teacherMobileSection === 'analytics') ||
-            currentView === 'talaffuz',
-          activeColor: 'text-sky-600',
-          onPress: () => {
-            onSelectTeacherMobileSection?.('analytics');
-            if (currentView !== 'logoped') onNavigate('logoped');
-          },
-        },
-        {
-          key: 'teacher_assignments',
+          key: 'teacher_inbox',
           label: t('dashboards.assignments'),
           icon: ClipboardList,
-          isActive: currentView === 'logoped' && teacherMobileSection === 'assignments',
+          isActive: currentView === 'logoped' && (teacherMobileSection === 'inbox' || teacherMobileSection === 'assignments'),
           activeColor: 'text-amber-600',
           onPress: () => {
-            onSelectTeacherMobileSection?.('assignments');
+            onSelectTeacherMobileSection?.('inbox');
             if (currentView !== 'logoped') onNavigate('logoped');
           },
         },

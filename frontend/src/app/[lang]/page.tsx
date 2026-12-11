@@ -40,43 +40,31 @@ export default async function LocalizedHomePage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: homeJsonLd }}
       />
-      <section aria-label={copy.homeTitle} className="sr-only">
-        <h2>{copy.homeTitle}</h2>
+      <nav aria-label={copy.brandTagline} className="sr-only">
+        <h2>{copy.aboutHeading}</h2>
         <p>{copy.homeDescription}</p>
-        <nav aria-label={copy.brandTagline}>
-          <ul>
-            {PUBLIC_SECTION_ROUTES.map((route) => {
-              const sec = copy.sections[route.slug];
-              return (
-                <li key={route.slug}>
-                  <Link href={`/${lang}/${route.slug}`}>
-                    {sec?.heading || route.slug}
-                  </Link>
-                  {sec?.description ? ` — ${sec.description}` : null}
-                </li>
-              );
-            })}
-          </ul>
-          <ul>
-            {SUPPORTED_LANGS.map((altLang) => (
-              <li key={altLang}>
-                <Link href={`/${altLang}`} hrefLang={altLang}>
-                  {SEO_CONTENT[altLang].homeTitle}
+        <ul>
+          {PUBLIC_SECTION_ROUTES.map((route) => {
+            const sec = copy.sections[route.slug];
+            return (
+              <li key={route.slug}>
+                <Link href={`/${lang}/${route.slug}`}>
+                  {sec?.heading || route.slug}
                 </Link>
               </li>
-            ))}
-          </ul>
-        </nav>
-        <div>
-          <h3>{copy.faqHeading}</h3>
-          {copy.faqs.map((faq) => (
-            <article key={faq.question}>
-              <h4>{faq.question}</h4>
-              <p>{faq.answer}</p>
-            </article>
+            );
+          })}
+        </ul>
+        <ul>
+          {SUPPORTED_LANGS.map((altLang) => (
+            <li key={altLang}>
+              <Link href={`/${altLang}`} hrefLang={altLang}>
+                {SEO_CONTENT[altLang].homeTitle}
+              </Link>
+            </li>
           ))}
-        </div>
-      </section>
+        </ul>
+      </nav>
     </>
   );
 }

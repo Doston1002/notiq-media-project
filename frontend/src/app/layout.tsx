@@ -4,6 +4,7 @@ import { Comfortaa, Plus_Jakarta_Sans } from 'next/font/google';
 import {
   DEFAULT_LANG,
   getSiteUrl,
+  getVerificationMeta,
   isSupportedLang,
   SEO_CONTENT,
 } from '../lib/seo';
@@ -29,6 +30,8 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
+const verificationMeta = getVerificationMeta();
+
 export const metadata: Metadata = {
   metadataBase: new URL(getSiteUrl()),
   applicationName: 'Notiq-Kids',
@@ -41,6 +44,7 @@ export const metadata: Metadata = {
   authors: [{ name: 'Notiq-Kids' }],
   creator: 'Notiq-Kids',
   publisher: 'Notiq-Kids',
+  ...(verificationMeta ? { verification: verificationMeta } : {}),
   formatDetection: {
     email: false,
     address: false,

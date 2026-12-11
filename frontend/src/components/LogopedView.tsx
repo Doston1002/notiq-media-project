@@ -58,6 +58,16 @@ import {
   Activity,
   RefreshCw,
   Crown,
+  LayoutDashboard,
+  BookOpen,
+  ClipboardCheck,
+  Calendar,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Menu,
+  Globe,
+  Lock,
+  ChevronRight,
 } from 'lucide-react';
 
 import { TeacherMobileSection } from './MobileBottomNav';
@@ -68,6 +78,105 @@ import {
   PresenceAvatarDot,
   StudentPresenceIndicator,
 } from './StudentPresenceIndicator';
+import {
+  CourseDetailView,
+  fetchCoursesApi,
+  fetchTeacherHomeworkInboxApi,
+  TeacherHomeworkInboxItem,
+} from '../services/coursesApi';
+import { TeacherCoursesWorkspace } from './courses/TeacherCoursesWorkspace';
+import { TeacherHomeworkInbox } from './courses/TeacherHomeworkInbox';
+import {
+  TeacherCourseSessionsStrip,
+  TeacherStudioOverview,
+} from './courses/TeacherStudioOverview';
+
+type TeacherStudioSection = 'overview' | 'courses' | 'students' | 'inbox' | 'schedule';
+
+const STUDIO_NAV_COPY: Record<
+  AppLanguage,
+  {
+    brand: string;
+    overview: string;
+    courses: string;
+    students: string;
+    inbox: string;
+    schedule: string;
+    groupsHeading: string;
+    quickCoursesTitle: string;
+    quickCourseSearch: string;
+    quickCoursesEmpty: string;
+    newCourseBtn: string;
+    collapseSidebar: string;
+    expandSidebar: string;
+    openMenu: string;
+  }
+> = {
+  uz: {
+    brand: 'Ustoz Studiyasi',
+    overview: 'Boshqaruv paneli',
+    courses: 'Kurslar (Ochiq / Yopiq)',
+    students: 'O‘quvchilarim',
+    inbox: 'Vazifalar tekshiruvi',
+    schedule: 'Jadval va Guruhlar',
+    groupsHeading: 'Logoped guruhlari',
+    quickCoursesTitle: 'Tezkor kurslar',
+    quickCourseSearch: 'Kurs izlash...',
+    quickCoursesEmpty: 'Hali kurslar yo‘q',
+    newCourseBtn: 'Yangi kurs',
+    collapseSidebar: 'Menyuni yig‘ish',
+    expandSidebar: 'Menyuni ochish',
+    openMenu: 'Menyu',
+  },
+  ru: {
+    brand: 'Студия педагога',
+    overview: 'Обзор',
+    courses: 'Курсы (Откр. / Закр.)',
+    students: 'Мои ученики',
+    inbox: 'Проверка заданий',
+    schedule: 'Расписание и Группы',
+    groupsHeading: 'Учебные группы',
+    quickCoursesTitle: 'Быстрый доступ',
+    quickCourseSearch: 'Поиск курса...',
+    quickCoursesEmpty: 'Курсов пока нет',
+    newCourseBtn: 'Новый курс',
+    collapseSidebar: 'Свернуть меню',
+    expandSidebar: 'Развернуть меню',
+    openMenu: 'Меню',
+  },
+  en: {
+    brand: 'Teacher Studio',
+    overview: 'Overview',
+    courses: 'Courses (Open / Closed)',
+    students: 'My Students',
+    inbox: 'Homework Inbox',
+    schedule: 'Schedule & Groups',
+    groupsHeading: 'Therapy Groups',
+    quickCoursesTitle: 'Quick Courses',
+    quickCourseSearch: 'Find course...',
+    quickCoursesEmpty: 'No courses yet',
+    newCourseBtn: 'New Course',
+    collapseSidebar: 'Collapse sidebar',
+    expandSidebar: 'Expand sidebar',
+    openMenu: 'Menu',
+  },
+  kaa: {
+    brand: 'Устаз Студиясы',
+    overview: 'Басқарыў панели',
+    courses: 'Курслар (Ашық / Жабық)',
+    students: 'Оқыўшыларым',
+    inbox: 'Ўазыйпалар тексериўи',
+    schedule: 'Кесте ҳәм Топарлар',
+    groupsHeading: 'Логопед топарлары',
+    quickCoursesTitle: 'Тез курслар',
+    quickCourseSearch: 'Курс излеў...',
+    quickCoursesEmpty: 'Ҳәли курслар жоқ',
+    newCourseBtn: 'Жаңа курс',
+    collapseSidebar: 'Менюны жыйыў',
+    expandSidebar: 'Менюны ашыў',
+    openMenu: 'Меню',
+  },
+};
 
 const LOGOPED_COPY: Record<AppLanguage, {
   workspaceBadge: string;
@@ -547,17 +656,110 @@ export const LogopedView: React.FC<LogopedViewProps> = ({
 
   const isMobileTabbed = isMobile || isCompactViewport;
 
+  const [studioSection, setStudioSection] = useState<TeacherStudioSection>('overview');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('notiq_teacher_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [sidebarCourseSearch, setSidebarCourseSearch] = useState('');
+  const [activeCourseCrumb, setActiveCourseCrumb] = useState<{ id: string; title: string } | null>(
+    null
+  );
+  const [openWizardNonce, setOpenWizardNonce] = useState(0);
+  const [resetCourseListNonce, setResetCourseListNonce] = useState(0);
+
+  const [teacherCourses, setTeacherCourses] = useState<CourseDetailView[]>([]);
+  const [isLoadingCourses, setIsLoadingCourses] = useState(false);
+  const [courseSummary, setCourseSummary] = useState({
+    total: 0,
+    openCount: 0,
+    closedCount: 0,
+    enrolledCount: 0,
+    pendingRequestsCount: 0,
+    upcomingSessionsCount: 0,
+  });
+  const [pendingHomeworkCount, setPendingHomeworkCount] = useState(0);
+  const [pendingHomeworkItems, setPendingHomeworkItems] = useState<TeacherHomeworkInboxItem[]>([]);
+  const [targetCourseId, setTargetCourseId] = useState<string | null>(null);
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('notiq_teacher_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const triggerCreateCourseWizard = () => {
+    setStudioSection('courses');
+    setMobileDrawerOpen(false);
+    setOpenWizardNonce((n) => n + 1);
+  };
+
+  const jumpToCourse = (courseId: string) => {
+    setTargetCourseId(courseId);
+    setStudioSection('courses');
+    setMobileDrawerOpen(false);
+  };
+
+  const loadTeacherCourses = useCallback(async (silent = false) => {
+    if (!getInMemoryAccessToken()) return;
+    if (!silent) setIsLoadingCourses(true);
+    try {
+      const res = await fetchCoursesApi();
+      setTeacherCourses(res.courses || []);
+      if (res.summary) setCourseSummary(res.summary);
+    } catch {
+      // non-fatal
+    } finally {
+      if (!silent) setIsLoadingCourses(false);
+    }
+  }, []);
+
+  const loadPendingHomeworkCount = useCallback(async () => {
+    if (!getInMemoryAccessToken()) return;
+    try {
+      const res = await fetchTeacherHomeworkInboxApi();
+      setPendingHomeworkCount(res.pendingCount || 0);
+      setPendingHomeworkItems(res.items || []);
+    } catch {
+      // non-fatal
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadTeacherCourses(false);
+    void loadPendingHomeworkCount();
+  }, [loadTeacherCourses, loadPendingHomeworkCount]);
+
   useEffect(() => {
     if (!isMobileTabbed) return;
-    if (mobileSection === 'students') {
+    if (mobileSection === 'courses') {
+      setStudioSection('courses');
+    } else if (mobileSection === 'inbox') {
+      setStudioSection('inbox');
+    } else if (mobileSection === 'students') {
+      setStudioSection('students');
       setActiveTab('faollik');
     } else if (mobileSection === 'analytics') {
+      setStudioSection('students');
       setActiveTab((prev) => (prev === 'tahlil' || prev === 'talaffuz' ? prev : 'talaffuz'));
     } else if (mobileSection === 'assignments') {
+      setStudioSection('students');
       setActiveTab((prev) =>
         prev === 'topshiriq' || prev === 'xabar' || prev === 'tavsiyalar' ? prev : 'topshiriq'
       );
     } else if (mobileSection === 'parents') {
+      setStudioSection('students');
       setActiveTab('ota_onalar');
     }
   }, [isMobileTabbed, mobileSection]);
@@ -838,10 +1040,28 @@ export const LogopedView: React.FC<LogopedViewProps> = ({
     selectedActivities[0]?.createdAt ||
     selectedRealOverview?.progressUpdatedAt ||
     null;
-  const onlineStudentCount = useMemo(
-    () => teacherStudentsOverview.filter((item) => Boolean(item.isOnline)).length,
+  const onlineStudentIds = useMemo(
+    () =>
+      new Set(
+        teacherStudentsOverview.filter((item) => Boolean(item.isOnline)).map((item) => item.student.id)
+      ),
     [teacherStudentsOverview]
   );
+  const onlineStudentCount = onlineStudentIds.size;
+
+  const recentTeacherActivities = useMemo(() => {
+    return teacherStudentsOverview
+      .flatMap((item) => item.activities || [])
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 8);
+  }, [teacherStudentsOverview]);
+
+  const quickFilteredCourses = useMemo(() => {
+    const q = sidebarCourseSearch.trim().toLowerCase();
+    return teacherCourses
+      .filter((c) => !q || c.title.toLowerCase().includes(q) || c.targetSound.toLowerCase().includes(q))
+      .slice(0, 6);
+  }, [teacherCourses, sidebarCourseSearch]);
 
   const handleSelectStudent = (id: string) => {
     setSelectedStudentId(id);
@@ -959,117 +1179,566 @@ export const LogopedView: React.FC<LogopedViewProps> = ({
       s.logopedicDiagnosis.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  return (
-    <div className="max-w-6xl mx-auto space-y-6 pb-16">
-      {/* Real-time Incoming Student Activity Banner */}
-      {liveActivityToast && (
-        <div className="p-3.5 sm:p-4 rounded-2xl bg-emerald-700 text-white shadow-lg flex items-start sm:items-center justify-between gap-3">
-          <div className="flex items-start sm:items-center gap-3 min-w-0">
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-300 animate-ping shrink-0 mt-1.5 sm:mt-0" />
-            <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-bold leading-snug">
-                {liveActivityToast.studentName}: {liveActivityToast.title}
-              </p>
-              {liveActivityToast.detail && (
-                <p className="text-[11px] text-emerald-100 truncate">
-                  {liveActivityToast.detail}
-                </p>
-              )}
-            </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                handleSelectStudent(liveActivityToast.studentId);
-                setActiveTab('faollik');
-              }}
-              className="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-bold cursor-pointer whitespace-nowrap"
-            >
-              {copy.openStudent}
-            </button>
-            {onDismissLiveToast && (
-              <button
-                type="button"
-                onClick={onDismissLiveToast}
-                aria-label={copy.close}
-                className="p-1 rounded-lg hover:bg-white/20 text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
+  const studioNav = STUDIO_NAV_COPY[lang] || STUDIO_NAV_COPY.uz;
+  const studioNavItems: Array<{
+    id: TeacherStudioSection;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: number;
+  }> = [
+    { id: 'overview', label: studioNav.overview, icon: LayoutDashboard },
+    {
+      id: 'courses',
+      label: studioNav.courses,
+      icon: BookOpen,
+      badge: courseSummary.pendingRequestsCount > 0 ? courseSummary.pendingRequestsCount : teacherCourses.length || undefined,
+    },
+    { id: 'students', label: studioNav.students, icon: UserCheck, badge: students.length },
+    {
+      id: 'inbox',
+      label: studioNav.inbox,
+      icon: ClipboardCheck,
+      badge: pendingHomeworkCount > 0 ? pendingHomeworkCount : undefined,
+    },
+    {
+      id: 'schedule',
+      label: studioNav.schedule,
+      icon: Calendar,
+      badge: totalGroupUnread > 0 ? totalGroupUnread : undefined,
+    },
+  ];
+
+  const activeSectionLabel =
+    studioNavItems.find((i) => i.id === studioSection)?.label || studioNav.overview;
+
+  const renderSidebarQuickCourses = () => (
+    <div className="pt-3 border-t border-slate-100 space-y-2">
+      <div className="flex items-center justify-between px-1">
+        <span className="text-[11px] font-bold text-slate-500">{studioNav.quickCoursesTitle}</span>
+        <span className="text-[11px] font-bold text-slate-400 tabular-nums">
+          {teacherCourses.length}
+        </span>
+      </div>
+      {teacherCourses.length > 3 && (
+        <div className="relative">
+          <Search className="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={sidebarCourseSearch}
+            onChange={(e) => setSidebarCourseSearch(e.target.value)}
+            placeholder={studioNav.quickCourseSearch}
+            className="w-full pl-7 pr-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-700"
+          />
         </div>
       )}
+      {quickFilteredCourses.length === 0 ? (
+        <p className="text-[11px] text-slate-400 px-1">{studioNav.quickCoursesEmpty}</p>
+      ) : (
+        <div className="space-y-1 max-h-48 overflow-y-auto pr-0.5">
+          {quickFilteredCourses.map((c) => {
+            const isActiveCourse = studioSection === 'courses' && activeCourseCrumb?.id === c.id;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => jumpToCourse(c.id)}
+                className={`w-full text-left px-2.5 py-2 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer flex items-center justify-between gap-1.5 ${
+                  isActiveCourse
+                    ? 'bg-emerald-50 text-emerald-900 font-bold border border-emerald-200'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  {c.visibility === 'closed' ? (
+                    <Lock className="w-3 h-3 text-amber-600 shrink-0" />
+                  ) : (
+                    <Globe className="w-3 h-3 text-emerald-600 shrink-0" />
+                  )}
+                  <span className="truncate">{c.title}</span>
+                </span>
+                {c.pendingRequestsCount > 0 && (
+                  <span className="text-[10px] font-extrabold text-amber-700 tabular-nums shrink-0">
+                    +{c.pendingRequestsCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 
-      {/* Top Section Banner */}
-      <div className="bg-gradient-to-r from-emerald-800 via-teal-800 to-slate-900 rounded-3xl p-4 sm:p-6 lg:p-8 text-white shadow-xl flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4">
-        <div className="min-w-0">
-          <div className="inline-flex items-center gap-2 bg-emerald-500/30 border border-emerald-400/40 px-3 py-1 rounded-full text-xs font-semibold mb-2">
-            <UserCheck className="w-4 h-4 text-emerald-300 shrink-0" />
-            <span>{copy.workspaceBadge}</span>
+  return (
+    <div className="max-w-[1440px] mx-auto pb-16">
+      <div className="flex flex-col lg:flex-row items-start gap-5">
+        {/* Left Sidebar — Collapsible Desktop Ustoz Studiyasi (260px ↔ 76px) */}
+        <aside
+          className={`hidden lg:flex flex-col shrink-0 sticky top-20 bg-white rounded-2xl border border-slate-200 transition-[width] duration-200 ${
+            sidebarCollapsed ? 'w-[76px] p-2.5 items-center' : 'w-[260px] p-4'
+          } space-y-4`}
+        >
+          <div
+            className={`w-full flex items-center pb-3 border-b border-slate-100 ${
+              sidebarCollapsed ? 'justify-center flex-col gap-2' : 'justify-between gap-2'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-base shrink-0">
+                {currentUser?.avatar || '👩‍⚕️'}
+              </div>
+              {!sidebarCollapsed && (
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold text-emerald-700 truncate">
+                    {studioNav.brand}
+                  </p>
+                  <p className="font-display font-bold text-xs text-slate-900 truncate">
+                    {currentUser?.name || 'Dilnoza Karimova'}
+                  </p>
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              title={sidebarCollapsed ? studioNav.expandSidebar : studioNav.collapseSidebar}
+              aria-label={sidebarCollapsed ? studioNav.expandSidebar : studioNav.collapseSidebar}
+              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer shrink-0"
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
+              )}
+            </button>
           </div>
-          <h1 className="font-display font-black text-xl sm:text-2xl lg:text-3xl text-white leading-snug">
-            {t('dashboards.logopedTitle')}
-          </h1>
-          <p className="text-emerald-100 text-xs sm:text-sm max-w-2xl mt-1 leading-relaxed">
-            {copy.responsible} <strong>{currentUser?.name || 'Dilnoza Karimova'}</strong> ({copy.specialistRole})
-          </p>
-        </div>
 
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full xl:w-auto shrink-0">
-          <button
-            type="button"
-            id="btn-logoped-add-parent"
-            onClick={() => {
-              setParentModalError(null);
-              setShowAddParentModal(true);
-            }}
-            className="flex items-center justify-center gap-1.5 min-h-[40px] bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold px-3 sm:px-3.5 py-2 rounded-xl text-xs transition-colors cursor-pointer shadow-xs whitespace-nowrap"
+          <nav className="w-full space-y-1" aria-label={studioNav.brand}>
+            {studioNavItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = studioSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={sidebarCollapsed ? item.label : undefined}
+                  onClick={() => setStudioSection(item.id)}
+                  className={`w-full flex items-center rounded-xl text-xs font-bold transition-colors cursor-pointer relative ${
+                    sidebarCollapsed
+                      ? 'justify-center p-2.5'
+                      : 'justify-between gap-2 px-3 py-2.5'
+                  } ${
+                    isActive
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                  </span>
+                  {!sidebarCollapsed && item.badge !== undefined && (
+                    <span
+                      className={`text-[11px] font-extrabold tabular-nums shrink-0 ${
+                        isActive
+                          ? 'text-emerald-100'
+                          : item.id === 'inbox' && pendingHomeworkCount > 0
+                            ? 'text-amber-700'
+                            : 'text-slate-500'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                  {sidebarCollapsed && item.badge !== undefined && item.badge > 0 && (
+                    <span className="absolute top-1 right-1 text-[9px] font-extrabold text-amber-600 tabular-nums">
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Quick Course Switcher inside expanded sidebar */}
+          {!sidebarCollapsed && renderSidebarQuickCourses()}
+
+          {/* Utility Buttons */}
+          <div className="w-full pt-3 border-t border-slate-100 space-y-2">
+            <button
+              type="button"
+              id="btn-logoped-add-parent"
+              title={sidebarCollapsed ? copy.addParent : undefined}
+              onClick={() => {
+                setParentModalError(null);
+                setShowAddParentModal(true);
+              }}
+              className={`w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs cursor-pointer transition-colors ${
+                sidebarCollapsed ? 'px-2' : 'px-3'
+              }`}
+            >
+              <UserPlus className="w-3.5 h-3.5 shrink-0" />
+              {!sidebarCollapsed && <span className="truncate">{copy.addParent}</span>}
+            </button>
+            <button
+              type="button"
+              id="btn-logoped-pdf-report"
+              title={sidebarCollapsed ? t('nav.pdfReport') : undefined}
+              onClick={() => setShowPdfModal(true)}
+              className={`w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs cursor-pointer transition-colors ${
+                sidebarCollapsed ? 'px-2' : 'px-3'
+              }`}
+            >
+              <Printer className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+              {!sidebarCollapsed && <span className="truncate">{t('nav.pdfReport')}</span>}
+            </button>
+          </div>
+        </aside>
+
+        {/* Mobile Slide-Over Studio Drawer */}
+        {mobileDrawerOpen && (
+          <div
+            className="fixed inset-0 z-50 lg:hidden bg-slate-950/50 flex"
+            onClick={() => setMobileDrawerOpen(false)}
           >
-            <UserPlus className="w-4 h-4 shrink-0" />
-            <span className="truncate">{copy.addParent}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('guruhlar')}
-            className="flex items-center justify-center gap-1.5 min-h-[40px] bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer shadow-xs whitespace-nowrap tabular-nums"
-          >
-            <Users className="w-4 h-4 shrink-0" />
-            <span className="truncate">{copy.tabGroups} ({teacherGroups.length})</span>
-            {totalGroupUnread > 0 && (
-              <span className="px-1.5 py-0.2 rounded-md bg-rose-500 text-white text-[10px] font-bold">
-                {totalGroupUnread}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('ota_onalar')}
-            className="flex items-center justify-center gap-1.5 min-h-[40px] bg-emerald-600/70 hover:bg-emerald-600 text-white font-bold px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer border border-emerald-400/40 whitespace-nowrap"
-          >
-            <Users className="w-4 h-4 shrink-0" />
-            <span className="truncate">{copy.parentsBtn} ({parentUsers.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('talaffuz')}
-            className="flex items-center justify-center gap-1.5 min-h-[40px] bg-emerald-600/70 hover:bg-emerald-600 text-white font-bold px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer border border-emerald-400/40 whitespace-nowrap"
-          >
-            <Volume2 className="w-4 h-4 shrink-0" />
-            <span>{copy.pronunciationBtn}</span>
-          </button>
-          <button
-            type="button"
-            id="btn-logoped-pdf-report"
-            onClick={() => setShowPdfModal(true)}
-            className="flex items-center justify-center gap-2 min-h-[40px] bg-white text-slate-900 hover:bg-slate-100 font-bold px-3 sm:px-3.5 py-2 rounded-xl text-xs transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Printer className="w-4 h-4 text-emerald-700 shrink-0" />
-            <span>{t('nav.pdfReport')}</span>
-          </button>
-        </div>
-      </div>
+            <div
+              className="w-72 max-w-[85vw] bg-white h-full p-4 flex flex-col gap-4 overflow-y-auto shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-base shrink-0">
+                    {currentUser?.avatar || '👩‍⚕️'}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold text-emerald-700">{studioNav.brand}</p>
+                    <p className="font-display font-bold text-xs text-slate-900 truncate">
+                      {currentUser?.name || 'Dilnoza Karimova'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileDrawerOpen(false)}
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <nav className="space-y-1">
+                {studioNavItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = studioSection === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setStudioSection(item.id);
+                        setMobileDrawerOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-bold cursor-pointer ${
+                        isActive
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {item.badge !== undefined && (
+                        <span className="tabular-nums text-[11px]">{item.badge}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
+
+              {renderSidebarQuickCourses()}
+
+              <div className="pt-3 border-t border-slate-100 space-y-2 mt-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    setParentModalError(null);
+                    setShowAddParentModal(true);
+                  }}
+                  className="w-full flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>{copy.addParent}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    setShowPdfModal(true);
+                  }}
+                  className="w-full flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-slate-100 text-slate-800 font-bold text-xs cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5 text-emerald-700" />
+                  <span>{t('nav.pdfReport')}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Main Studio Workspace Area */}
+        <div className="flex-1 min-w-0 w-full space-y-5">
+          {/* Contextual Studio Top Bar: Breadcrumb Trail + Single Primary CTA */}
+          <div className="bg-white rounded-2xl px-4 py-3 border border-slate-200 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(true)}
+                className="lg:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer shrink-0"
+              >
+                <Menu className="w-4 h-4" />
+                <span>{studioNav.openMenu}</span>
+              </button>
+
+              <nav
+                aria-label="Breadcrumb"
+                className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 min-w-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => setStudioSection('overview')}
+                  className="hover:text-slate-900 cursor-pointer whitespace-nowrap hidden sm:inline"
+                >
+                  {studioNav.brand}
+                </button>
+                <ChevronRight className="w-3.5 h-3.5 text-slate-300 shrink-0 hidden sm:inline" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (studioSection === 'courses' && activeCourseCrumb) {
+                      setActiveCourseCrumb(null);
+                      setResetCourseListNonce((n) => n + 1);
+                    }
+                  }}
+                  className={`truncate ${
+                    studioSection === 'courses' && activeCourseCrumb
+                      ? 'hover:text-slate-900 cursor-pointer'
+                      : 'text-slate-900 font-bold'
+                  }`}
+                >
+                  {activeSectionLabel}
+                </button>
+                {studioSection === 'courses' && activeCourseCrumb && (
+                  <>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+                    <span className="text-slate-900 font-bold truncate">
+                      {activeCourseCrumb.title}
+                    </span>
+                  </>
+                )}
+              </nav>
+            </div>
+
+            <button
+              type="button"
+              onClick={triggerCreateCourseWizard}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{studioNav.newCourseBtn}</span>
+            </button>
+          </div>
+
+          {/* Real-time Incoming Student Activity Banner */}
+          {liveActivityToast && (
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-emerald-700 text-white shadow-lg flex items-start sm:items-center justify-between gap-3">
+              <div className="flex items-start sm:items-center gap-3 min-w-0">
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-bold leading-snug">
+                    {liveActivityToast.studentName}: {liveActivityToast.title}
+                  </p>
+                  {liveActivityToast.detail && (
+                    <p className="text-[11px] text-emerald-100 truncate">
+                      {liveActivityToast.detail}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStudioSection('students');
+                    handleSelectStudent(liveActivityToast.studentId);
+                    setActiveTab('faollik');
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                >
+                  {copy.openStudent}
+                </button>
+                {onDismissLiveToast && (
+                  <button
+                    type="button"
+                    onClick={onDismissLiveToast}
+                    aria-label={copy.close}
+                    className="p-1 rounded-lg hover:bg-white/20 text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* SECTION 1: ANALYTICS OVERVIEW DASHBOARD */}
+          {studioSection === 'overview' && (
+            <TeacherStudioOverview
+              lang={lang}
+              teacherId={currentUser?.id}
+              teacherName={currentUser?.name || 'Dilnoza Karimova'}
+              organizationName={currentUser?.organization}
+              courses={teacherCourses}
+              students={students}
+              onlineStudentIds={onlineStudentIds}
+              recentActivities={recentTeacherActivities}
+              pendingHomeworkItems={pendingHomeworkItems}
+              studentsCount={students.length}
+              onlineStudentsCount={onlineStudentCount}
+              pendingHomeworkCount={pendingHomeworkCount}
+              pendingRequestsCount={courseSummary.pendingRequestsCount}
+              upcomingSessionsCount={courseSummary.upcomingSessionsCount}
+              onGoToSection={(sec) => setStudioSection(sec)}
+              onOpenCourse={jumpToCourse}
+              onOpenCreateWizard={triggerCreateCourseWizard}
+              onOpenStudent={(studentId) => {
+                setStudioSection('students');
+                handleSelectStudent(studentId);
+                setActiveTab('faollik');
+              }}
+              onCoursesMutated={() => loadTeacherCourses(true)}
+              onAddParent={() => {
+                setParentModalError(null);
+                setShowAddParentModal(true);
+              }}
+              onNavigate={onNavigate}
+            />
+          )}
+
+          {/* SECTION 2: COURSES STUDIO (OPEN & CLOSED COURSES + CONSTRUCTOR + WIZARD) */}
+          {studioSection === 'courses' && (
+            <TeacherCoursesWorkspace
+              lang={lang}
+              teacherId={currentUser?.id}
+              teacherName={currentUser?.name || 'Dilnoza Karimova'}
+              organizationName={currentUser?.organization}
+              courses={teacherCourses}
+              isLoading={isLoadingCourses}
+              assignedStudents={backendStudentUsers}
+              studentProfiles={students}
+              initialSelectedCourseId={targetCourseId}
+              openWizardNonce={openWizardNonce}
+              resetListNonce={resetCourseListNonce}
+              onClearInitialSelected={() => setTargetCourseId(null)}
+              onActiveCourseChange={setActiveCourseCrumb}
+              onCoursesChanged={() => loadTeacherCourses(false)}
+              onOpenGroupChat={onOpenGroupChat}
+              onNavigate={onNavigate}
+            />
+          )}
+
+          {/* SECTION 4: UNIFIED HOMEWORK REVIEW INBOX */}
+          {studioSection === 'inbox' && (
+            <TeacherHomeworkInbox
+              lang={lang}
+              onReviewed={() => {
+                void loadPendingHomeworkCount();
+                if (onRefreshTeacherData) void onRefreshTeacherData();
+              }}
+              onCountChange={setPendingHomeworkCount}
+            />
+          )}
+
+          {/* SECTION 5: SCHEDULE & GROUPS */}
+          {studioSection === 'schedule' && (
+            <div className="space-y-6">
+              <TeacherCourseSessionsStrip
+                lang={lang}
+                courses={teacherCourses}
+                onOpenCourse={(courseId) => {
+                  setTargetCourseId(courseId);
+                  setStudioSection('courses');
+                }}
+              />
+              <LogopedGroupsPanel
+                lang={lang}
+                groups={teacherGroups}
+                isLoading={isLoadingGroups}
+                onRefresh={() => loadTeacherGroups(false)}
+                onGroupUpdated={(updated) => {
+                  setTeacherGroups((prev) =>
+                    prev.map((g) => (g.id === updated.id ? updated : g))
+                  );
+                }}
+                onGroupCreated={(created) => {
+                  setTeacherGroups((prev) =>
+                    prev.some((g) => g.id === created.id) ? prev : [created, ...prev]
+                  );
+                }}
+                onOpenGroupChat={(groupId) => {
+                  if (onOpenGroupChat) {
+                    onOpenGroupChat(groupId);
+                  } else {
+                    onNavigate('chat');
+                  }
+                }}
+              />
+            </div>
+          )}
+
+          {/* SECTION 3: STUDENTS (100% PRESERVED LOGOPED WORKSPACE) */}
+          {studioSection === 'students' && (
+            <div className="space-y-5">
+              {/* Compact Header Strip for Students Section */}
+              <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display font-bold text-lg text-slate-900">
+                    {copy.rosterTitle}
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {copy.responsible} <strong>{currentUser?.name || 'Dilnoza Karimova'}</strong> · {copy.specialistRole}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setParentModalError(null);
+                      setShowAddParentModal(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>{copy.addParent}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('ota_onalar')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs cursor-pointer"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>{copy.parentsBtn} ({parentUsers.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowPdfModal(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>{t('nav.pdfReport')}</span>
+                  </button>
+                </div>
+              </div>
 
       {/* Compact Horizontal Student Strip on Mobile Secondary Tabs (Tahlil / Vazifalar) */}
       {isMobileTabbed && (mobileSection === 'analytics' || mobileSection === 'assignments') && (
@@ -2204,6 +2873,10 @@ export const LogopedView: React.FC<LogopedViewProps> = ({
 
         </div>
 
+      </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* ADD CHILD FOR PARENT MODAL (Logoped -> Parent's Child Student Account) */}

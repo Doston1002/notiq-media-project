@@ -773,7 +773,7 @@ export class GeminiService {
 
     const ai = this.getClient();
     return ai.live.connect({
-      model: 'gemini-3.8-live',
+      model: 'gemini-4-live',
       config: {
         responseModalities: [Modality.AUDIO],
         inputAudioTranscription: {},
