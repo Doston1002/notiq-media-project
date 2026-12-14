@@ -56,6 +56,11 @@ import {
   getCourseMongooseModel,
   getCourseSessionMongooseModel,
 } from './course.schema.ts';
+import {
+  StoredChatAttachmentRecord,
+  getChatAttachmentMongooseModel,
+} from './chat-attachment.schema.ts';
+import type { ChatAttachmentSummary } from '../chat-media/chat-attachment.util.ts';
 
 export type DatabaseMode = 'mongodb' | 'local-fallback';
 
@@ -77,6 +82,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private courseEnrollmentModel: Model<any> | null = null;
   private courseJoinRequestModel: Model<any> | null = null;
   private courseSessionModel: Model<any> | null = null;
+  private chatAttachmentModel: Model<any> | null = null;
 
   private localUsers: StoredUserRecord[] = [];
   private localProgressMap: Record<string, StoredStudentProgressRecord> = {};
@@ -93,6 +99,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private localCourseEnrollments: StoredCourseEnrollmentRecord[] = [];
   private localCourseJoinRequests: StoredCourseJoinRequestRecord[] = [];
   private localCourseSessions: StoredCourseSessionRecord[] = [];
+  private localChatAttachments: StoredChatAttachmentRecord[] = [];
 
   private readonly dataDir: string;
   private readonly fallbackFilePath: string;
@@ -110,6 +117,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private readonly courseEnrollmentsFallbackFilePath: string;
   private readonly courseJoinRequestsFallbackFilePath: string;
   private readonly courseSessionsFallbackFilePath: string;
+  private readonly chatAttachmentsFallbackFilePath: string;
 
   constructor() {
     this.dataDir = path.resolve(process.cwd(), '.data');
@@ -137,6 +145,10 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       this.dataDir,
       'notiq-course-sessions.json'
     );
+    this.chatAttachmentsFallbackFilePath = path.resolve(
+      this.dataDir,
+      'notiq-chat-attachments.json'
+    );
   }
 
   async onModuleInit(): Promise<void> {
@@ -163,6 +175,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
         this.courseEnrollmentModel = getCourseEnrollmentMongooseModel();
         this.courseJoinRequestModel = getCourseJoinRequestMongooseModel();
         this.courseSessionModel = getCourseSessionMongooseModel();
+        this.chatAttachmentModel = getChatAttachmentMongooseModel();
         this.mode = 'mongodb';
         console.log('[NestJS Database] Connected to MongoDB via MONGODB_URI.');
         return;
@@ -301,10 +314,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
               (m): m is StoredChatMessageRecord =>
                 Boolean(m && typeof m.id === 'string' && typeof m.studentId === 'string')
             )
-            .map((m) => ({
-              ...m,
-              channel: m.channel === 'teacher_student' ? 'teacher_student' : 'teacher_parent',
-            }));
+            .map((m) => this.normalizeChatMsgDoc(m));
         }
       }
     } catch (err) {
@@ -444,6 +454,24 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     } catch (err) {
       console.warn('[NestJS Database] Failed to load local course sessions store:', err);
       this.localCourseSessions = [];
+    }
+
+    try {
+      if (fs.existsSync(this.chatAttachmentsFallbackFilePath)) {
+        const raw = fs.readFileSync(this.chatAttachmentsFallbackFilePath, 'utf8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          this.localChatAttachments = parsed
+            .filter(
+              (a): a is StoredChatAttachmentRecord =>
+                Boolean(a && typeof a.id === 'string' && typeof a.storedFileName === 'string')
+            )
+            .map((a) => this.normalizeChatAttachmentDoc(a));
+        }
+      }
+    } catch (err) {
+      console.warn('[NestJS Database] Failed to load local chat attachments store:', err);
+      this.localChatAttachments = [];
     }
   }
 
@@ -648,6 +676,19 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private persistLocalChatAttachments(): void {
+    try {
+      this.ensureDataDir();
+      fs.writeFileSync(
+        this.chatAttachmentsFallbackFilePath,
+        JSON.stringify(this.localChatAttachments.slice(-3000), null, 2),
+        'utf8'
+      );
+    } catch (err) {
+      console.warn('[NestJS Database] Failed to persist local chat attachments store:', err);
+    }
+  }
+
   private normalizeDoc(doc: any): StoredUserRecord {
     const obj = typeof doc?.toObject === 'function' ? doc.toObject() : doc;
     return {
@@ -751,8 +792,67 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  private normalizeAttachmentSummaries(raw: unknown): ChatAttachmentSummary[] | undefined {
+    if (!Array.isArray(raw) || raw.length === 0) return undefined;
+    const normalized: ChatAttachmentSummary[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      const a = item as Record<string, unknown>;
+      const id = String(a.id || '').trim();
+      const url = String(a.url || '').trim();
+      const fileName = String(a.fileName || '').trim();
+      const mimeType = String(a.mimeType || '').trim();
+      const kind =
+        a.kind === 'image' || a.kind === 'video' || a.kind === 'file' ? a.kind : 'file';
+      const sizeBytes = typeof a.sizeBytes === 'number' && a.sizeBytes > 0 ? a.sizeBytes : 0;
+      if (!id || !url || !fileName) continue;
+      normalized.push({
+        id,
+        kind,
+        url,
+        fileName,
+        mimeType: mimeType || 'application/octet-stream',
+        sizeBytes,
+        ...(typeof a.width === 'number' && a.width > 0 ? { width: a.width } : {}),
+        ...(typeof a.height === 'number' && a.height > 0 ? { height: a.height } : {}),
+        ...(typeof a.durationSec === 'number' && a.durationSec > 0
+          ? { durationSec: a.durationSec }
+          : {}),
+      });
+    }
+    return normalized.length > 0 ? normalized : undefined;
+  }
+
+  private normalizeChatAttachmentDoc(doc: any): StoredChatAttachmentRecord {
+    const obj = typeof doc?.toObject === 'function' ? doc.toObject() : doc;
+    return {
+      id: String(obj.id),
+      scope: obj.scope === 'group' ? 'group' : 'direct',
+      studentId: obj.studentId ? String(obj.studentId) : undefined,
+      channel:
+        obj.channel === 'teacher_student'
+          ? 'teacher_student'
+          : obj.channel === 'teacher_parent'
+            ? 'teacher_parent'
+            : undefined,
+      groupId: obj.groupId ? String(obj.groupId) : undefined,
+      uploaderId: String(obj.uploaderId || ''),
+      kind: obj.kind === 'image' || obj.kind === 'video' ? obj.kind : 'file',
+      fileName: String(obj.fileName || 'attachment'),
+      storedFileName: String(obj.storedFileName || ''),
+      mimeType: String(obj.mimeType || 'application/octet-stream'),
+      sizeBytes: typeof obj.sizeBytes === 'number' && obj.sizeBytes > 0 ? obj.sizeBytes : 0,
+      width: typeof obj.width === 'number' && obj.width > 0 ? obj.width : undefined,
+      height: typeof obj.height === 'number' && obj.height > 0 ? obj.height : undefined,
+      durationSec:
+        typeof obj.durationSec === 'number' && obj.durationSec > 0 ? obj.durationSec : undefined,
+      createdAt: String(obj.createdAt || new Date().toISOString()),
+    };
+  }
+
   private normalizeChatMsgDoc(doc: any): StoredChatMessageRecord {
     const obj = typeof doc?.toObject === 'function' ? doc.toObject() : doc;
+    const attachments = this.normalizeAttachmentSummaries(obj.attachments);
     return {
       id: String(obj.id),
       studentId: String(obj.studentId),
@@ -765,6 +865,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       stickerEmoji: obj.stickerEmoji ? String(obj.stickerEmoji) : undefined,
       audioDataUrl: obj.audioDataUrl ? String(obj.audioDataUrl) : undefined,
       durationSec: typeof obj.durationSec === 'number' ? obj.durationSec : undefined,
+      ...(attachments ? { attachments } : {}),
       createdAt: String(obj.createdAt || new Date().toISOString()),
     };
   }
@@ -832,6 +933,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
 
   private normalizeGroupMsgDoc(doc: any): StoredGroupChatMessageRecord {
     const obj = typeof doc?.toObject === 'function' ? doc.toObject() : doc;
+    const attachments = this.normalizeAttachmentSummaries(obj.attachments);
     return {
       id: String(obj.id),
       groupId: String(obj.groupId),
@@ -844,6 +946,7 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       stickerEmoji: obj.stickerEmoji ? String(obj.stickerEmoji) : undefined,
       audioDataUrl: obj.audioDataUrl ? String(obj.audioDataUrl) : undefined,
       durationSec: typeof obj.durationSec === 'number' ? obj.durationSec : undefined,
+      ...(attachments ? { attachments } : {}),
       createdAt: String(obj.createdAt || new Date().toISOString()),
     };
   }
@@ -2436,6 +2539,61 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
       return true;
     }
     return false;
+  }
+
+  // ==================== CHAT ATTACHMENTS ====================
+
+  async createChatAttachment(
+    record: StoredChatAttachmentRecord
+  ): Promise<StoredChatAttachmentRecord> {
+    const normalized = this.normalizeChatAttachmentDoc(record);
+    if (this.mode === 'mongodb' && this.chatAttachmentModel) {
+      const created = await this.chatAttachmentModel.create(normalized);
+      return this.normalizeChatAttachmentDoc(created);
+    }
+    this.localChatAttachments = [...this.localChatAttachments, normalized].slice(-3000);
+    this.persistLocalChatAttachments();
+    return { ...normalized };
+  }
+
+  async findChatAttachmentById(attachmentId: string): Promise<StoredChatAttachmentRecord | null> {
+    const cleanId = String(attachmentId || '').trim();
+    if (!cleanId) return null;
+    if (this.mode === 'mongodb' && this.chatAttachmentModel) {
+      const doc = await this.chatAttachmentModel.findOne({ id: cleanId }).lean().exec();
+      return doc ? this.normalizeChatAttachmentDoc(doc) : null;
+    }
+    const found = this.localChatAttachments.find((a) => a.id === cleanId);
+    return found ? { ...found } : null;
+  }
+
+  async findChatAttachmentsByIds(ids: string[]): Promise<StoredChatAttachmentRecord[]> {
+    const cleanIds = Array.from(
+      new Set(ids.map((id) => String(id || '').trim()).filter(Boolean))
+    );
+    if (cleanIds.length === 0) return [];
+    if (this.mode === 'mongodb' && this.chatAttachmentModel) {
+      const docs = await this.chatAttachmentModel
+        .find({ id: { $in: cleanIds } })
+        .lean()
+        .exec();
+      const byId = new Map<string, StoredChatAttachmentRecord>();
+      for (const d of docs) {
+        const norm = this.normalizeChatAttachmentDoc(d);
+        byId.set(norm.id, norm);
+      }
+      return cleanIds
+        .map((id) => byId.get(id))
+        .filter((a): a is StoredChatAttachmentRecord => Boolean(a));
+    }
+    const byId = new Map<string, StoredChatAttachmentRecord>();
+    for (const a of this.localChatAttachments) {
+      byId.set(a.id, a);
+    }
+    return cleanIds
+      .map((id) => byId.get(id))
+      .filter((a): a is StoredChatAttachmentRecord => Boolean(a))
+      .map((a) => ({ ...a }));
   }
 }
 

@@ -507,6 +507,20 @@ export interface HomeworkSubmission {
 // Dual-Channel Live Chat (Teacher <-> Parent & Teacher <-> Student)
 export type ChatChannel = 'teacher_parent' | 'teacher_student';
 
+export type ChatAttachmentKind = 'image' | 'video' | 'file';
+
+export interface ChatAttachmentRecord {
+  id: string;
+  kind: ChatAttachmentKind;
+  url: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  width?: number;
+  height?: number;
+  durationSec?: number;
+}
+
 export interface ChatMessageRecord {
   id: string;
   studentId: string;
@@ -519,6 +533,7 @@ export interface ChatMessageRecord {
   stickerEmoji?: string;
   audioDataUrl?: string;
   durationSec?: number;
+  attachments?: ChatAttachmentRecord[];
   createdAt: string;
 }
 
@@ -623,6 +638,7 @@ export interface GroupChatMessageRecord {
   stickerEmoji?: string;
   audioDataUrl?: string;
   durationSec?: number;
+  attachments?: ChatAttachmentRecord[];
   createdAt: string;
 }
 

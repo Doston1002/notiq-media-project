@@ -164,6 +164,7 @@ export class GroupsController {
       stickerId?: unknown;
       audioDataUrl?: unknown;
       durationSec?: unknown;
+      attachmentIds?: unknown;
     }
   ) {
     const message = await this.groupsService.sendGroupMessage(req.user!, groupId, body || {});

@@ -191,6 +191,20 @@ export interface HomeworkSubmission {
   reviewedAt?: string;
 }
 
+export type ChatAttachmentKind = 'image' | 'video' | 'file';
+
+export interface ChatAttachmentRecord {
+  id: string;
+  kind: ChatAttachmentKind;
+  url: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  width?: number;
+  height?: number;
+  durationSec?: number;
+}
+
 export interface ChatMessageRecord {
   id: string;
   studentId: string;
@@ -203,6 +217,7 @@ export interface ChatMessageRecord {
   stickerEmoji?: string;
   audioDataUrl?: string;
   durationSec?: number;
+  attachments?: ChatAttachmentRecord[];
   createdAt: string;
 }
 

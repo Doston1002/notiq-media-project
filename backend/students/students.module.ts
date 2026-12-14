@@ -5,11 +5,12 @@
 
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.ts';
+import { ChatMediaModule } from '../chat-media/chat-media.module.ts';
 import { StudentsController } from './students.controller.ts';
 import { StudentsService } from './students.service.ts';
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, ChatMediaModule],
   controllers: [StudentsController],
   providers: [StudentsService],
   exports: [StudentsService],

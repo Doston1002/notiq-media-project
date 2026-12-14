@@ -16,6 +16,7 @@ import {
   Lock,
   MessageSquare,
   Mic,
+  Paperclip,
   Pause,
   Play,
   RefreshCw,
@@ -29,6 +30,7 @@ import {
 import {
   AppLanguage,
   AuthUser,
+  ChatAttachmentRecord,
   ChatChannel,
   ChatMessageRecord,
   ChatRoomSummary,
@@ -40,6 +42,17 @@ import { loadCachedChatRooms, saveCachedChatRooms } from '../services/storageSer
 import { useMobileLang } from '../i18n';
 import { ChatMessagesSkeleton, ChatRoomsSkeleton } from '../components/ShimmerSkeleton';
 import { VoiceRecordingHud } from '../components/VoiceRecordingHud';
+import {
+  formatMobileAttachmentPreview,
+  getMobileAttachmentCopy,
+  MOBILE_MAX_ATTACHMENTS_PER_MESSAGE,
+  MobileAttachmentPickerModal,
+  MobileImageLightboxModal,
+  MobileMessageAttachments,
+  MobilePendingAttachmentBar,
+  type MobilePendingAttachment,
+  type MobilePickedAttachment,
+} from '../components/ChatAttachmentViews';
 
 interface ChatScreenProps {
   user: AuthUser | null;
@@ -291,6 +304,12 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const [textInput, setTextInput] = useState('');
   const [sending, setSending] = useState(false);
   const [showStickers, setShowStickers] = useState(false);
+  const [showAttachmentPicker, setShowAttachmentPicker] = useState(false);
+  const [pendingAttachments, setPendingAttachments] = useState<MobilePendingAttachment[]>([]);
+  const [lightboxImage, setLightboxImage] = useState<{
+    url: string;
+    attachment: ChatAttachmentRecord;
+  } | null>(null);
 
   // expo-av voice composer: Idle -> Recording / Paused (Live Stopwatch HUD) -> Draft Preview -> Send
   const [isRecording, setIsRecording] = useState(false);
@@ -426,6 +445,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       mobileAudioService.cancelRecording().catch(() => {});
     }
     setVoiceDraft(null);
+    setPendingAttachments([]);
     stopAllPlayback().catch(() => {});
 
     if (activeRoom) {
@@ -466,9 +486,11 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
               ...r,
               lastMessageText:
                 evt.message.text ||
-                (evt.message.stickerEmoji
-                  ? `${evt.message.stickerEmoji}`
-                  : `🎙️ ${evt.message.durationSec || 1}s`),
+                (evt.message.attachments && evt.message.attachments.length > 0
+                  ? formatMobileAttachmentPreview(evt.message.attachments, lang)
+                  : evt.message.stickerEmoji
+                    ? `${evt.message.stickerEmoji}`
+                    : `🎙️ ${evt.message.durationSec || 1}s`),
               lastMessageAt: evt.message.createdAt,
               lastMessageSenderName: evt.message.senderName,
               unreadCount: shouldIncrement ? (r.unreadCount || 0) + 1 : r.unreadCount,
@@ -531,13 +553,79 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     });
   }, [rooms, search, filterMode]);
 
+  const isUploadingAttachments = pendingAttachments.some((p) => p.status === 'uploading');
+  const readyAttachmentIds = pendingAttachments
+    .filter((p) => p.status === 'ready' && p.uploaded?.id)
+    .map((p) => p.uploaded!.id);
+
+  const handlePickedAttachments = async (files: MobilePickedAttachment[]) => {
+    if (!activeRoom || !activeRoom.canSend || files.length === 0) return;
+    const attCopy = getMobileAttachmentCopy(lang);
+    const currentCount = pendingAttachments.filter((p) => p.status !== 'error').length;
+    const remaining = MOBILE_MAX_ATTACHMENTS_PER_MESSAGE - currentCount;
+    if (remaining <= 0) {
+      setError(attCopy.maxFilesErr);
+      return;
+    }
+
+    const batch = files.slice(0, remaining);
+    if (files.length > remaining) {
+      setError(attCopy.maxFilesErr);
+    } else {
+      setError(null);
+    }
+
+    for (const file of batch) {
+      const localId = `m-att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setPendingAttachments((prev) => [
+        ...prev,
+        {
+          localId,
+          fileName: file.name,
+          sizeBytes: file.sizeBytes,
+          mimeType: file.mimeType,
+          kind: file.kind,
+          previewUri: file.kind === 'image' ? file.uri : undefined,
+          status: 'uploading',
+        },
+      ]);
+
+      mobileApi
+        .uploadChatAttachment(file, {
+          scope: 'direct',
+          studentId: activeRoom.studentId,
+          channel: activeRoom.channel,
+        })
+        .then((uploaded) => {
+          setPendingAttachments((prev) =>
+            prev.map((item) =>
+              item.localId === localId
+                ? { ...item, status: 'ready', sizeBytes: uploaded.sizeBytes, uploaded }
+                : item
+            )
+          );
+        })
+        .catch((err: any) => {
+          const msg = err?.message || attCopy.openFailed;
+          setError(msg);
+          setPendingAttachments((prev) =>
+            prev.map((item) =>
+              item.localId === localId ? { ...item, status: 'error', error: msg } : item
+            )
+          );
+        });
+    }
+  };
+
   const sendPayload = async (payload: {
     text?: string;
     stickerId?: string;
     audioDataUrl?: string;
     durationSec?: number;
+    attachmentIds?: string[];
   }): Promise<boolean> => {
     if (!activeRoom || !activeRoom.canSend || sending) return false;
+    if (!payload.stickerId && isUploadingAttachments) return false;
     setSending(true);
     setError(null);
     try {
@@ -553,16 +641,21 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                 ...r,
                 lastMessageText:
                   saved.text ||
-                  (saved.stickerEmoji
-                    ? `${saved.stickerEmoji}`
-                    : `🎙️ ${saved.durationSec || 1}s`),
+                  (saved.attachments && saved.attachments.length > 0
+                    ? formatMobileAttachmentPreview(saved.attachments, lang)
+                    : saved.stickerEmoji
+                      ? `${saved.stickerEmoji}`
+                      : `🎙️ ${saved.durationSec || 1}s`),
                 lastMessageAt: saved.createdAt,
                 lastMessageSenderName: saved.senderName,
               }
             : r
         )
       );
-      setTextInput('');
+      if (!payload.stickerId) {
+        setTextInput('');
+        setPendingAttachments([]);
+      }
       setShowStickers(false);
       setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 80);
       return true;
@@ -1094,6 +1187,16 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                       </Pressable>
                     ) : null}
 
+                    {item.attachments && item.attachments.length > 0 ? (
+                      <MobileMessageAttachments
+                        attachments={item.attachments}
+                        isMine={isMine}
+                        lang={lang}
+                        onOpenImage={(url, attachment) => setLightboxImage({ url, attachment })}
+                        onError={(msg) => setError(msg)}
+                      />
+                    ) : null}
+
                     {item.text ? (
                       <Text
                         className={`text-sm font-medium leading-5 ${
@@ -1236,55 +1339,98 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
               </View>
             ) : (
               /* STATE 1: IDLE COMPOSER */
-              <View className="flex-row items-center gap-2">
-                {!isStudent ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => setShowStickers((v) => !v)}
-                    className={`w-11 h-11 rounded-2xl items-center justify-center border ${
-                      showStickers
-                        ? 'bg-amber-100 border-amber-300'
-                        : 'bg-slate-50 border-slate-200'
-                    }`}
-                  >
-                    <Smile size={20} color="#d97706" />
-                  </Pressable>
-                ) : null}
-
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={copy.voiceMessage}
-                  onPress={handleStartVoiceRecord}
-                  disabled={sending}
-                  className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 items-center justify-center"
-                >
-                  <Mic size={20} color="#059669" />
-                </Pressable>
-
-                <TextInput
-                  value={textInput}
-                  onChangeText={setTextInput}
-                  placeholder={copy.typeMessage}
-                  placeholderTextColor="#94a3b8"
-                  className="flex-1 min-h-[44px] max-h-24 px-3.5 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900"
-                  multiline
+              <View>
+                <MobilePendingAttachmentBar
+                  items={pendingAttachments}
+                  lang={lang}
+                  onRemove={(localId) =>
+                    setPendingAttachments((prev) => prev.filter((item) => item.localId !== localId))
+                  }
                 />
 
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={dict.send}
-                  onPress={() => textInput.trim() && sendPayload({ text: textInput.trim() })}
-                  disabled={sending || !textInput.trim()}
-                  className={`w-11 h-11 rounded-2xl items-center justify-center ${
-                    textInput.trim() ? 'bg-orange-600' : 'bg-slate-200'
-                  }`}
-                >
-                  {sending ? (
-                    <ActivityIndicator size="small" color="#ffffff" />
-                  ) : (
-                    <Send size={18} color={textInput.trim() ? '#ffffff' : '#94a3b8'} />
-                  )}
-                </Pressable>
+                <View className="flex-row items-center gap-2">
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={getMobileAttachmentCopy(lang).sheetTitle}
+                    onPress={() => setShowAttachmentPicker(true)}
+                    disabled={sending}
+                    className="w-11 h-11 rounded-2xl bg-indigo-50 border border-indigo-200 items-center justify-center"
+                  >
+                    <Paperclip size={19} color="#4338ca" />
+                  </Pressable>
+
+                  {!isStudent ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setShowStickers((v) => !v)}
+                      className={`w-11 h-11 rounded-2xl items-center justify-center border ${
+                        showStickers
+                          ? 'bg-amber-100 border-amber-300'
+                          : 'bg-slate-50 border-slate-200'
+                      }`}
+                    >
+                      <Smile size={20} color="#d97706" />
+                    </Pressable>
+                  ) : null}
+
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={copy.voiceMessage}
+                    onPress={handleStartVoiceRecord}
+                    disabled={sending}
+                    className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 items-center justify-center"
+                  >
+                    <Mic size={20} color="#059669" />
+                  </Pressable>
+
+                  <TextInput
+                    value={textInput}
+                    onChangeText={setTextInput}
+                    placeholder={copy.typeMessage}
+                    placeholderTextColor="#94a3b8"
+                    className="flex-1 min-h-[44px] max-h-24 px-3.5 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-sm text-slate-900"
+                    multiline
+                  />
+
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={dict.send}
+                    onPress={() => {
+                      const canSendNow =
+                        Boolean(textInput.trim()) || readyAttachmentIds.length > 0;
+                      if (!canSendNow || isUploadingAttachments) return;
+                      sendPayload({
+                        text: textInput.trim() || undefined,
+                        attachmentIds:
+                          readyAttachmentIds.length > 0 ? readyAttachmentIds : undefined,
+                      });
+                    }}
+                    disabled={
+                      sending ||
+                      isUploadingAttachments ||
+                      (!textInput.trim() && readyAttachmentIds.length === 0)
+                    }
+                    className={`w-11 h-11 rounded-2xl items-center justify-center ${
+                      !isUploadingAttachments &&
+                      (textInput.trim() || readyAttachmentIds.length > 0)
+                        ? 'bg-orange-600'
+                        : 'bg-slate-200'
+                    }`}
+                  >
+                    {sending || isUploadingAttachments ? (
+                      <ActivityIndicator size="small" color="#ffffff" />
+                    ) : (
+                      <Send
+                        size={18}
+                        color={
+                          textInput.trim() || readyAttachmentIds.length > 0
+                            ? '#ffffff'
+                            : '#94a3b8'
+                        }
+                      />
+                    )}
+                  </Pressable>
+                </View>
               </View>
             )}
           </View>
@@ -1304,6 +1450,20 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
             ) : null}
           </View>
         )}
+
+        <MobileAttachmentPickerModal
+          visible={showAttachmentPicker}
+          lang={lang}
+          onClose={() => setShowAttachmentPicker(false)}
+          onPicked={handlePickedAttachments}
+          onError={(msg) => setError(msg)}
+        />
+
+        <MobileImageLightboxModal
+          image={lightboxImage}
+          lang={lang}
+          onClose={() => setLightboxImage(null)}
+        />
       </KeyboardAvoidingView>
     );
   }

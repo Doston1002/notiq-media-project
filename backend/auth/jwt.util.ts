@@ -121,3 +121,80 @@ export function revokeAccessToken(payload: AuthTokenPayload): void {
   cleanupRevokedTokens();
   revokedTokens.set(payload.jti, payload.exp);
 }
+
+export interface MediaAccessTokenPayload {
+  aid: string;
+  uid: string;
+  exp: number;
+}
+
+const DEFAULT_MEDIA_TOKEN_TTL_SECONDS = 60 * 60 * 2; // 2 hours
+
+/**
+ * Signs a short-lived, attachment-scoped HMAC token for rendering protected media
+ * in <img>, <video>, and native mobile viewers without exposing the full session JWT in URLs.
+ */
+export function signMediaAccessToken(input: {
+  attachmentId: string;
+  userId: string;
+  ttlSeconds?: number;
+}): string {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const ttl = Math.max(60, Math.min(60 * 60 * 4, input.ttlSeconds ?? DEFAULT_MEDIA_TOKEN_TTL_SECONDS));
+  const payload: MediaAccessTokenPayload = {
+    aid: String(input.attachmentId),
+    uid: String(input.userId),
+    exp: nowSec + ttl,
+  };
+  const encodedPayload = base64UrlEncode(JSON.stringify(payload));
+  const sig = base64UrlEncode(
+    crypto
+      .createHmac('sha256', getSigningSecret())
+      .update(`media:${encodedPayload}`)
+      .digest()
+  );
+  return `${encodedPayload}.${sig}`;
+}
+
+export function verifyMediaAccessToken(
+  token: string,
+  expectedAttachmentId: string
+): MediaAccessTokenPayload | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+
+  const [encodedPayload, encodedSig] = parts;
+  if (!encodedPayload || !encodedSig) return null;
+
+  const expectedSig = base64UrlEncode(
+    crypto
+      .createHmac('sha256', getSigningSecret())
+      .update(`media:${encodedPayload}`)
+      .digest()
+  );
+
+  try {
+    const a = Buffer.from(encodedSig, 'utf8');
+    const b = Buffer.from(expectedSig, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return null;
+    }
+
+    const payload = JSON.parse(base64UrlDecode(encodedPayload)) as MediaAccessTokenPayload;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      !payload?.aid ||
+      !payload?.uid ||
+      typeof payload.exp !== 'number' ||
+      payload.exp <= nowSec ||
+      payload.aid !== expectedAttachmentId
+    ) {
+      return null;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
+}
+

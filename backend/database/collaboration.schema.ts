@@ -5,6 +5,8 @@
 
 import mongoose, { Model, Schema } from 'mongoose';
 import type { BackendUserRole } from './user.schema.ts';
+import type { ChatAttachmentSummary } from '../chat-media/chat-attachment.util.ts';
+import { ChatAttachmentSummarySubSchema } from './chat-attachment.schema.ts';
 
 export type ChatChannel = 'teacher_parent' | 'teacher_student';
 
@@ -39,6 +41,7 @@ export interface StoredChatMessageRecord {
   stickerEmoji?: string;
   audioDataUrl?: string;
   durationSec?: number;
+  attachments?: ChatAttachmentSummary[];
   createdAt: string;
 }
 
@@ -99,6 +102,7 @@ export const ChatMessageMongooseSchema = new Schema(
     stickerEmoji: { type: String, default: '' },
     audioDataUrl: { type: String, default: '' },
     durationSec: { type: Number, default: 0 },
+    attachments: { type: [ChatAttachmentSummarySubSchema], default: [] },
     createdAt: { type: String, required: true, index: true },
   },
   {

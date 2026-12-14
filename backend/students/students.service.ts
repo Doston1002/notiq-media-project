@@ -29,6 +29,8 @@ import {
   StoredHomeworkSubmissionRecord,
 } from '../database/collaboration.schema.ts';
 import { realtimeHub } from '../realtime/realtime-hub.ts';
+import { ChatMediaService } from '../chat-media/chat-media.service.ts';
+import { buildAttachmentPreviewText } from '../chat-media/chat-attachment.util.ts';
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const AUDIO_DATA_URL_PATTERN =
@@ -139,7 +141,10 @@ export interface TeacherStudentOverviewItem {
 
 @Injectable()
 export class StudentsService {
-  constructor(@Inject(DatabaseService) private readonly db: DatabaseService) {}
+  constructor(
+    @Inject(DatabaseService) private readonly db: DatabaseService,
+    @Inject(ChatMediaService) private readonly chatMediaService: ChatMediaService
+  ) {}
 
   async getMyStudentData(actor: PublicUserRecord): Promise<{
     progress: Record<string, unknown> | null;
@@ -1073,11 +1078,13 @@ export class StudentsService {
         const lastPreview = lastMsg
           ? lastMsg.text
             ? lastMsg.text
-            : lastMsg.stickerEmoji
-              ? `${lastMsg.stickerEmoji}`
-              : lastMsg.audioDataUrl
-                ? `🎙️ ${lastMsg.durationSec || 1}s`
-                : ''
+            : lastMsg.attachments && lastMsg.attachments.length > 0
+              ? buildAttachmentPreviewText(lastMsg.attachments)
+              : lastMsg.stickerEmoji
+                ? `${lastMsg.stickerEmoji}`
+                : lastMsg.audioDataUrl
+                  ? `🎙️ ${lastMsg.durationSec || 1}s`
+                  : ''
           : '';
 
         rooms.push({
@@ -1122,7 +1129,15 @@ export class StudentsService {
     const channel = this.normalizeChatChannel(rawChannel, actor.role);
     this.assertChannelReadAccess(actor, channel);
     const studentDoc = await this.assertStudentAccess(actor, studentId);
-    return this.db.listChatMessagesByStudent(studentDoc.id, channel, 120);
+    const messages = await this.db.listChatMessagesByStudent(studentDoc.id, channel, 120);
+    return messages.map((m) =>
+      m.attachments && m.attachments.length > 0
+        ? {
+            ...m,
+            attachments: this.chatMediaService.decorateSummariesForViewer(m.attachments, actor.id),
+          }
+        : m
+    );
   }
 
   async markChatRoomRead(
@@ -1155,6 +1170,7 @@ export class StudentsService {
       stickerId?: unknown;
       audioDataUrl?: unknown;
       durationSec?: unknown;
+      attachmentIds?: unknown;
     }
   ): Promise<StoredChatMessageRecord> {
     const ALLOWED_STICKERS: Record<string, string> = {
@@ -1192,8 +1208,14 @@ export class StudentsService {
         ? Math.max(1, Math.min(120, Math.round(input.durationSec)))
         : undefined;
 
-    if (!text && !audioDataUrl && !stickerId) {
-      throw new BadRequestException('Xabar matni, stiker yoki ovozli xabar kiriting');
+    const attachments = await this.chatMediaService.resolveAttachmentsForMessage(
+      actor,
+      { scope: 'direct', studentId: studentDoc.id, channel },
+      input?.attachmentIds
+    );
+
+    if (!text && !audioDataUrl && !stickerId && attachments.length === 0) {
+      throw new BadRequestException('Xabar matni, rasm, video, fayl, stiker yoki ovozli xabar kiriting');
     }
 
     const nowIso = new Date().toISOString();
@@ -1209,6 +1231,7 @@ export class StudentsService {
       stickerEmoji,
       audioDataUrl: audioDataUrl || undefined,
       durationSec,
+      ...(attachments.length > 0 ? { attachments } : {}),
       createdAt: nowIso,
     };
 
@@ -1225,7 +1248,15 @@ export class StudentsService {
       message: saved,
     });
 
-    return saved;
+    return saved.attachments && saved.attachments.length > 0
+      ? {
+          ...saved,
+          attachments: this.chatMediaService.decorateSummariesForViewer(
+            saved.attachments,
+            actor.id
+          ),
+        }
+      : saved;
   }
 }
 

@@ -709,6 +709,7 @@ export async function sendStudentChatMessageApi(
     stickerId?: string;
     audioDataUrl?: string;
     durationSec?: number;
+    attachmentIds?: string[];
   }
 ): Promise<ChatMessageRecord> {
   const res = await apiRequest<{ message: ChatMessageRecord }>(
@@ -894,6 +895,7 @@ export async function sendGroupMessageApi(
     stickerId?: string;
     audioDataUrl?: string;
     durationSec?: number;
+    attachmentIds?: string[];
   }
 ): Promise<import('../types').GroupChatMessageRecord> {
   const res = await apiRequest<{ message: import('../types').GroupChatMessageRecord }>(
@@ -914,5 +916,79 @@ export async function markGroupReadApi(
     { method: 'POST' }
   );
 }
+
+export type ChatMediaUploadTarget =
+  | { scope: 'direct'; studentId: string; channel: ChatChannel }
+  | { scope: 'group'; groupId: string };
+
+export async function uploadChatAttachmentApi(
+  file: File,
+  target: ChatMediaUploadTarget,
+  onProgress?: (percent: number) => void
+): Promise<import('../types').ChatAttachmentRecord> {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('scope', target.scope);
+  if (target.scope === 'direct') {
+    formData.append('studentId', target.studentId);
+    formData.append('channel', target.channel);
+  } else {
+    formData.append('groupId', target.groupId);
+  }
+
+  const url = resolveApiUrl('/api/chat-media/upload');
+  const token = getInMemoryAccessToken();
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+    if (token) {
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    }
+
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && onProgress) {
+        onProgress(Math.min(99, Math.round((evt.loaded / evt.total) * 100)));
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new Error('Tarmoq xatoligi: faylni yuklab bo‘lmadi'));
+    };
+
+    xhr.onload = () => {
+      let data: any = null;
+      try {
+        data = JSON.parse(xhr.responseText || '{}');
+      } catch {
+        data = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && data?.attachment) {
+        if (onProgress) onProgress(100);
+        resolve(data.attachment as import('../types').ChatAttachmentRecord);
+        return;
+      }
+      const errMsg =
+        (Array.isArray(data?.message) ? data.message[0] : data?.message) ||
+        data?.error ||
+        `Yuklashda xatolik (${xhr.status})`;
+      reject(new Error(String(errMsg)));
+    };
+
+    xhr.send(formData);
+  });
+}
+
+export async function signChatAttachmentUrlApi(
+  attachmentId: string
+): Promise<{ url: string; attachment: import('../types').ChatAttachmentRecord }> {
+  return apiRequest<{ url: string; attachment: import('../types').ChatAttachmentRecord }>(
+    `/api/chat-media/${encodeURIComponent(attachmentId)}/sign`,
+    { method: 'POST' }
+  );
+}
+
 
 

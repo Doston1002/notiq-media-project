@@ -207,6 +207,7 @@ export class StudentsController {
       stickerId?: unknown;
       audioDataUrl?: unknown;
       durationSec?: unknown;
+      attachmentIds?: unknown;
     }
   ) {
     const message = await this.studentsService.sendStudentChatMessage(

@@ -13,6 +13,7 @@ import { RealtimeModule } from './realtime/realtime.module.ts';
 import { GroupsModule } from './groups/groups.module.ts';
 import { SeoAuditModule } from './seo/seo-audit.module.ts';
 import { CoursesModule } from './courses/courses.module.ts';
+import { ChatMediaModule } from './chat-media/chat-media.module.ts';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { CoursesModule } from './courses/courses.module.ts';
     GroupsModule,
     SeoAuditModule,
     CoursesModule,
+    ChatMediaModule,
   ],
 })
 export class AppModule {}

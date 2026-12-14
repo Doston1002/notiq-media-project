@@ -4,6 +4,7 @@ import {
   AppLanguage,
   AuthCodeRequestResponse,
   AuthUser,
+  ChatAttachmentRecord,
   ChatChannel,
   ChatMessageRecord,
   ChatRoomSummary,
@@ -95,6 +96,18 @@ class MobileApiClient {
 
   getToken(): string | null {
     return this.token;
+  }
+
+  getAuthHeaders(): Record<string, string> {
+    return this.token ? { Authorization: `Bearer ${this.token}` } : {};
+  }
+
+  resolveMediaUrl(url: string): string {
+    const clean = String(url || '').trim();
+    if (!clean) return '';
+    if (/^https?:\/\//i.test(clean)) return clean;
+    const normalizedPath = clean.startsWith('/') ? clean : `/${clean}`;
+    return `${this.baseUrl}${normalizedPath}`;
   }
 
   async setBaseUrl(url: string): Promise<string> {
@@ -527,6 +540,7 @@ class MobileApiClient {
       stickerId?: string;
       audioDataUrl?: string;
       durationSec?: number;
+      attachmentIds?: string[];
     }
   ): Promise<ChatMessageRecord> {
     const data = await this.request<{ message: ChatMessageRecord }>(
@@ -534,6 +548,72 @@ class MobileApiClient {
       { method: 'POST', body: payload }
     );
     return data.message;
+  }
+
+  async uploadChatAttachment(
+    file: { uri: string; name: string; mimeType: string; webFile?: File },
+    target:
+      | { scope: 'direct'; studentId: string; channel: ChatChannel }
+      | { scope: 'group'; groupId: string }
+  ): Promise<ChatAttachmentRecord> {
+    const formData = new FormData();
+    if (Platform.OS === 'web') {
+      if (file.webFile) {
+        formData.append('file', file.webFile, file.name);
+      } else {
+        const fetched = await fetch(file.uri);
+        const blob = await fetched.blob();
+        formData.append('file', blob, file.name);
+      }
+    } else {
+      formData.append('file', {
+        uri: file.uri,
+        name: file.name,
+        type: file.mimeType || 'application/octet-stream',
+      } as unknown as Blob);
+    }
+
+    formData.append('scope', target.scope);
+    if (target.scope === 'direct') {
+      formData.append('studentId', target.studentId);
+      formData.append('channel', target.channel);
+    } else {
+      formData.append('groupId', target.groupId);
+    }
+
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+    };
+    if (this.token) {
+      headers.Authorization = `Bearer ${this.token}`;
+    }
+
+    const res = await fetch(`${this.baseUrl}/api/chat-media/upload`, {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.attachment) {
+      const msg =
+        (Array.isArray(data?.message) ? data.message[0] : data?.message) ||
+        data?.error ||
+        `Yuklashda xatolik (${res.status})`;
+      throw new MobileApiError(String(msg), res.status);
+    }
+
+    return data.attachment as ChatAttachmentRecord;
+  }
+
+  async signChatAttachmentUrl(
+    attachmentId: string
+  ): Promise<{ url: string; attachment: ChatAttachmentRecord }> {
+    return this.request<{ url: string; attachment: ChatAttachmentRecord }>(
+      `/api/chat-media/${encodeURIComponent(attachmentId)}/sign`,
+      { method: 'POST' }
+    );
   }
 
   async markChatRoomRead(

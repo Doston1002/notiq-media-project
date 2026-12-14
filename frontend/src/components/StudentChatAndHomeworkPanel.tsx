@@ -21,7 +21,13 @@ import {
   Trash2,
   AlertCircle,
 } from 'lucide-react';
-import { Assignment, ChatMessageRecord, HomeworkSubmission, UserRole } from '../types';
+import {
+  Assignment,
+  ChatAttachmentRecord,
+  ChatMessageRecord,
+  HomeworkSubmission,
+  UserRole,
+} from '../types';
 import { useAppLanguage } from '../i18n';
 import type { AppLanguage } from '../i18n/types';
 import {
@@ -31,8 +37,21 @@ import {
   reviewHomeworkSubmissionApi,
   sendStudentChatMessageApi,
   submitHomeworkAudioApi,
+  uploadChatAttachmentApi,
 } from '../services/authApi';
 import { realtimeClient } from '../services/realtimeClient';
+import {
+  ChatAttachmentPicker,
+  ChatImageLightbox,
+  ChatMessageAttachments,
+  PendingAttachmentBar,
+  type PendingChatAttachment,
+} from './ChatAttachmentPrimitives';
+import {
+  getAttachmentUiCopy,
+  MAX_CHAT_ATTACHMENTS_PER_MESSAGE,
+  validateClientAttachmentFile,
+} from '../utils/chatAttachments';
 
 interface StudentChatAndHomeworkPanelProps {
   studentId: string;
@@ -299,7 +318,25 @@ export const StudentChatAndHomeworkPanel: React.FC<StudentChatAndHomeworkPanelPr
     dataUrl: string;
     durationSec: number;
   } | null>(null);
+  const [pendingAttachments, setPendingAttachments] = useState<PendingChatAttachment[]>([]);
+  const [lightboxImage, setLightboxImage] = useState<{
+    url: string;
+    attachment: ChatAttachmentRecord;
+  } | null>(null);
   const [isSendingChat, setIsSendingChat] = useState(false);
+  const pendingAttachmentsRef = useRef<PendingChatAttachment[]>([]);
+
+  useEffect(() => {
+    pendingAttachmentsRef.current = pendingAttachments;
+  }, [pendingAttachments]);
+
+  useEffect(() => {
+    return () => {
+      pendingAttachmentsRef.current.forEach((item) => {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      });
+    };
+  }, []);
 
   const hasToken = Boolean(getInMemoryAccessToken());
   const isLiveEnabled = isBackendStudent && hasToken && Boolean(studentId);
@@ -537,11 +574,98 @@ export const StudentChatAndHomeworkPanel: React.FC<StudentChatAndHomeworkPanelPr
     }
   };
 
+  const handleAttachFiles = async (rawFiles: FileList | File[]) => {
+    if (!isLiveEnabled) return;
+    const files = Array.from(rawFiles || []);
+    if (files.length === 0) return;
+
+    const attCopy = getAttachmentUiCopy(lang);
+    const currentCount = pendingAttachmentsRef.current.filter((p) => p.status !== 'error').length;
+    const remainingSlots = MAX_CHAT_ATTACHMENTS_PER_MESSAGE - currentCount;
+    if (remainingSlots <= 0) {
+      setErrorMsg(attCopy.maxCountErr);
+      return;
+    }
+
+    const batch = files.slice(0, remainingSlots);
+    if (files.length > remainingSlots) {
+      setErrorMsg(attCopy.maxCountErr);
+    } else {
+      setErrorMsg(null);
+    }
+
+    for (const file of batch) {
+      const check = validateClientAttachmentFile(file, lang);
+      if ('error' in check) {
+        setErrorMsg(check.error);
+        continue;
+      }
+
+      const localId = `panel-att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const previewUrl = check.kind === 'image' ? URL.createObjectURL(file) : undefined;
+      setPendingAttachments((prev) => [
+        ...prev,
+        {
+          localId,
+          fileName: file.name,
+          sizeBytes: file.size,
+          mimeType: file.type || 'application/octet-stream',
+          kind: check.kind,
+          previewUrl,
+          progress: 5,
+          status: 'uploading',
+        },
+      ]);
+
+      uploadChatAttachmentApi(
+        file,
+        { scope: 'direct', studentId, channel: 'teacher_parent' },
+        (pct) => {
+          setPendingAttachments((prev) =>
+            prev.map((item) => (item.localId === localId ? { ...item, progress: pct } : item))
+          );
+        }
+      )
+        .then((uploaded) => {
+          setPendingAttachments((prev) =>
+            prev.map((item) =>
+              item.localId === localId
+                ? { ...item, status: 'ready', progress: 100, uploaded }
+                : item
+            )
+          );
+        })
+        .catch((err) => {
+          const message = err instanceof Error ? err.message : attCopy.uploadFailedErr;
+          setErrorMsg(message);
+          setPendingAttachments((prev) =>
+            prev.map((item) =>
+              item.localId === localId ? { ...item, status: 'error', error: message } : item
+            )
+          );
+        });
+    }
+  };
+
+  const handleRemovePendingAttachment = (localId: string) => {
+    setPendingAttachments((prev) => {
+      const target = prev.find((item) => item.localId === localId);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((item) => item.localId !== localId);
+    });
+  };
+
+  const isUploadingAttachments = pendingAttachments.some((p) => p.status === 'uploading');
+  const readyAttachmentIds = pendingAttachments
+    .filter((p) => p.status === 'ready' && p.uploaded?.id)
+    .map((p) => p.uploaded!.id);
+
   const handleSendChat = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isLiveEnabled) return;
+    if (!isLiveEnabled || isUploadingAttachments) return;
     const trimmed = chatInput.trim();
-    if (!trimmed && !chatVoiceDraft) return;
+    const attachmentIds = readyAttachmentIds.length > 0 ? readyAttachmentIds : undefined;
+    if (!trimmed && !chatVoiceDraft && !attachmentIds) return;
     setIsSendingChat(true);
     setErrorMsg(null);
     try {
@@ -550,12 +674,19 @@ export const StudentChatAndHomeworkPanel: React.FC<StudentChatAndHomeworkPanelPr
         text: trimmed || undefined,
         audioDataUrl: chatVoiceDraft?.dataUrl,
         durationSec: chatVoiceDraft?.durationSec,
+        attachmentIds,
       });
       setMessages((prev) =>
         prev.some((m) => m.id === created.id) ? prev : [...prev, created]
       );
       setChatInput('');
       setChatVoiceDraft(null);
+      setPendingAttachments((prev) => {
+        prev.forEach((item) => {
+          if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+        });
+        return [];
+      });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Xabar yuborilmadi');
     } finally {
@@ -1014,6 +1145,17 @@ export const StudentChatAndHomeworkPanel: React.FC<StudentChatAndHomeworkPanelPr
                         </span>
                       </div>
 
+                      {msg.attachments && msg.attachments.length > 0 && (
+                        <ChatMessageAttachments
+                          attachments={msg.attachments}
+                          isMine={isOwn}
+                          lang={lang}
+                          onOpenImage={(url, attachment) =>
+                            setLightboxImage({ url, attachment })
+                          }
+                        />
+                      )}
+
                       {msg.text && (
                         <p className="text-xs leading-relaxed whitespace-pre-wrap">{msg.text}</p>
                       )}
@@ -1030,6 +1172,12 @@ export const StudentChatAndHomeworkPanel: React.FC<StudentChatAndHomeworkPanelPr
 
           {isLiveEnabled && (
             <form onSubmit={handleSendChat} className="space-y-2">
+              <PendingAttachmentBar
+                items={pendingAttachments}
+                lang={lang}
+                onRemove={handleRemovePendingAttachment}
+              />
+
               {chatVoiceDraft && (
                 <div className="flex items-center gap-2 bg-indigo-50 border border-indigo-200 rounded-xl p-2">
                   <span className="text-[11px] font-bold text-indigo-800 shrink-0">
@@ -1048,10 +1196,17 @@ export const StudentChatAndHomeworkPanel: React.FC<StudentChatAndHomeworkPanelPr
               )}
 
               <div className="flex items-center gap-2">
+                <ChatAttachmentPicker
+                  lang={lang}
+                  disabled={isSendingChat}
+                  onFilesSelected={handleAttachFiles}
+                  compact
+                />
+
                 <button
                   type="button"
                   onClick={() => startRecording('chat')}
-                  className={`inline-flex items-center justify-center w-10 h-10 rounded-xl shrink-0 transition-colors cursor-pointer ${
+                  className={`inline-flex items-center justify-center w-11 h-11 rounded-xl shrink-0 transition-colors cursor-pointer ${
                     recordTarget === 'chat'
                       ? 'bg-rose-600 text-white animate-pulse'
                       : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
@@ -1074,15 +1229,19 @@ export const StudentChatAndHomeworkPanel: React.FC<StudentChatAndHomeworkPanelPr
                       ? `${c.recordingSec}... ${recordSec}s`
                       : c.chatPlaceholder
                   }
-                  className="flex-1 px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                  className="flex-1 min-w-0 h-11 px-3.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-400"
                 />
 
                 <button
                   type="submit"
-                  disabled={isSendingChat || (!chatInput.trim() && !chatVoiceDraft)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer shrink-0"
+                  disabled={
+                    isSendingChat ||
+                    isUploadingAttachments ||
+                    (!chatInput.trim() && !chatVoiceDraft && readyAttachmentIds.length === 0)
+                  }
+                  className="inline-flex items-center gap-1.5 h-11 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer shrink-0"
                 >
-                  {isSendingChat ? (
+                  {isSendingChat || isUploadingAttachments ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
                     <Send className="w-3.5 h-3.5" />
@@ -1094,6 +1253,12 @@ export const StudentChatAndHomeworkPanel: React.FC<StudentChatAndHomeworkPanelPr
           )}
         </div>
       )}
+
+      <ChatImageLightbox
+        image={lightboxImage}
+        lang={lang}
+        onClose={() => setLightboxImage(null)}
+      />
     </section>
   );
 };

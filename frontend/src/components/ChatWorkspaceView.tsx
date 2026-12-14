@@ -37,6 +37,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ChatAttachmentRecord,
   ChatChannel,
   ChatGroupSummary,
   ChatMessageRecord,
@@ -60,6 +61,7 @@ import {
   sendGroupMessageApi,
   sendStudentChatMessageApi,
   updateChatGroupApi,
+  uploadChatAttachmentApi,
 } from '../services/authApi';
 import { realtimeClient } from '../services/realtimeClient';
 import {
@@ -81,6 +83,19 @@ import {
   getGroupEntryLifecycleState,
   GroupActivityFilter,
 } from '../utils/groupFilters';
+import {
+  ChatAttachmentPicker,
+  ChatImageLightbox,
+  ChatMessageAttachments,
+  PendingAttachmentBar,
+  type PendingChatAttachment,
+} from './ChatAttachmentPrimitives';
+import {
+  formatAttachmentsPreview,
+  getAttachmentUiCopy,
+  MAX_CHAT_ATTACHMENTS_PER_MESSAGE,
+  validateClientAttachmentFile,
+} from '../utils/chatAttachments';
 
 interface ChatWorkspaceViewProps {
   currentUser: User;
@@ -809,6 +824,13 @@ export const ChatWorkspaceView: React.FC<ChatWorkspaceViewProps> = ({
   const [voiceDraft, setVoiceDraft] = useState<{ dataUrl: string; durationSec: number } | null>(
     null
   );
+  const [pendingAttachments, setPendingAttachments] = useState<PendingChatAttachment[]>([]);
+  const [lightboxImage, setLightboxImage] = useState<{
+    url: string;
+    attachment: ChatAttachmentRecord;
+  } | null>(null);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const pendingAttachmentsRef = useRef<PendingChatAttachment[]>([]);
 
   // Audio recorder state
   const [isRecording, setIsRecording] = useState(false);
@@ -855,6 +877,31 @@ export const ChatWorkspaceView: React.FC<ChatWorkspaceViewProps> = ({
   useEffect(() => {
     groupsRef.current = groups;
   }, [groups]);
+
+  useEffect(() => {
+    pendingAttachmentsRef.current = pendingAttachments;
+  }, [pendingAttachments]);
+
+  const clearPendingAttachments = useCallback(() => {
+    setPendingAttachments((prev) => {
+      prev.forEach((item) => {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      });
+      return [];
+    });
+  }, []);
+
+  useEffect(() => {
+    clearPendingAttachments();
+  }, [selectedKey, selectedGroupId, activeThreadKind, clearPendingAttachments]);
+
+  useEffect(() => {
+    return () => {
+      pendingAttachmentsRef.current.forEach((item) => {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      });
+    };
+  }, []);
 
   // Detect ?joinGroup=CODE in URL on mount
   useEffect(() => {
@@ -1154,11 +1201,13 @@ export const ChatWorkspaceView: React.FC<ChatWorkspaceViewProps> = ({
 
         const preview = msg.text
           ? msg.text
-          : msg.stickerEmoji
-            ? msg.stickerEmoji
-            : msg.audioDataUrl
-              ? `🎙️ ${msg.durationSec || 1}s`
-              : '';
+          : msg.attachments && msg.attachments.length > 0
+            ? formatAttachmentsPreview(msg.attachments, lang)
+            : msg.stickerEmoji
+              ? msg.stickerEmoji
+              : msg.audioDataUrl
+                ? `🎙️ ${msg.durationSec || 1}s`
+                : '';
 
         setRooms((prev) => {
           const exists = prev.some((r) => roomKey(r.studentId, r.channel) === targetKey);
@@ -1225,11 +1274,13 @@ export const ChatWorkspaceView: React.FC<ChatWorkspaceViewProps> = ({
 
         const preview = msg.text
           ? msg.text
-          : msg.stickerEmoji
-            ? msg.stickerEmoji
-            : msg.audioDataUrl
-              ? `🎙️ ${msg.durationSec || 1}s`
-              : '';
+          : msg.attachments && msg.attachments.length > 0
+            ? formatAttachmentsPreview(msg.attachments, lang)
+            : msg.stickerEmoji
+              ? msg.stickerEmoji
+              : msg.audioDataUrl
+                ? `🎙️ ${msg.durationSec || 1}s`
+                : '';
 
         setGroups((prev) => {
           const exists = prev.some((g) => g.id === event.groupId);
@@ -1470,14 +1521,112 @@ export const ChatWorkspaceView: React.FC<ChatWorkspaceViewProps> = ({
     }
   };
 
+  const handleAttachFiles = async (rawFiles: FileList | File[]) => {
+    if (!hasToken) return;
+    const files = Array.from(rawFiles || []);
+    if (files.length === 0) return;
+
+    const target =
+      activeThreadKind === 'group'
+        ? activeGroup && activeGroup.canSend
+          ? ({ scope: 'group', groupId: activeGroup.id } as const)
+          : null
+        : activeRoom && activeRoom.canSend
+          ? ({
+              scope: 'direct',
+              studentId: activeRoom.studentId,
+              channel: activeRoom.channel,
+            } as const)
+          : null;
+
+    if (!target) return;
+
+    const attCopy = getAttachmentUiCopy(lang);
+    const currentCount = pendingAttachmentsRef.current.filter((p) => p.status !== 'error').length;
+    const remainingSlots = MAX_CHAT_ATTACHMENTS_PER_MESSAGE - currentCount;
+    if (remainingSlots <= 0) {
+      setErrorMsg(attCopy.maxCountErr);
+      return;
+    }
+
+    const batch = files.slice(0, remainingSlots);
+    if (files.length > remainingSlots) {
+      setErrorMsg(attCopy.maxCountErr);
+    } else {
+      setErrorMsg(null);
+    }
+
+    for (const file of batch) {
+      const check = validateClientAttachmentFile(file, lang);
+      if ('error' in check) {
+        setErrorMsg(check.error);
+        continue;
+      }
+
+      const localId = `pend-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const previewUrl = check.kind === 'image' ? URL.createObjectURL(file) : undefined;
+      const draftItem: PendingChatAttachment = {
+        localId,
+        fileName: file.name,
+        sizeBytes: file.size,
+        mimeType: file.type || 'application/octet-stream',
+        kind: check.kind,
+        previewUrl,
+        progress: 5,
+        status: 'uploading',
+      };
+
+      setPendingAttachments((prev) => [...prev, draftItem]);
+
+      uploadChatAttachmentApi(file, target, (pct) => {
+        setPendingAttachments((prev) =>
+          prev.map((item) => (item.localId === localId ? { ...item, progress: pct } : item))
+        );
+      })
+        .then((uploaded) => {
+          setPendingAttachments((prev) =>
+            prev.map((item) =>
+              item.localId === localId
+                ? { ...item, status: 'ready', progress: 100, uploaded }
+                : item
+            )
+          );
+        })
+        .catch((err) => {
+          const message = err instanceof Error ? err.message : attCopy.uploadFailedErr;
+          setErrorMsg(message);
+          setPendingAttachments((prev) =>
+            prev.map((item) =>
+              item.localId === localId ? { ...item, status: 'error', error: message } : item
+            )
+          );
+        });
+    }
+  };
+
+  const handleRemovePendingAttachment = (localId: string) => {
+    setPendingAttachments((prev) => {
+      const target = prev.find((item) => item.localId === localId);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((item) => item.localId !== localId);
+    });
+  };
+
+  const isUploadingAttachments = pendingAttachments.some((p) => p.status === 'uploading');
+  const readyAttachmentIds = pendingAttachments
+    .filter((p) => p.status === 'ready' && p.uploaded?.id)
+    .map((p) => p.uploaded!.id);
+
   const sendDirectMessage = async (opts: { text?: string; stickerId?: string }) => {
     if (!activeRoom || !activeRoom.canSend || !hasToken) return;
+    if (!opts.stickerId && isUploadingAttachments) return;
     const text = (opts.text || '').trim();
     const stickerId = opts.stickerId;
     const audioDataUrl = !stickerId ? voiceDraft?.dataUrl : undefined;
     const durationSec = !stickerId ? voiceDraft?.durationSec : undefined;
+    const attachmentIds = !stickerId && readyAttachmentIds.length > 0 ? readyAttachmentIds : undefined;
 
-    if (!text && !stickerId && !audioDataUrl) return;
+    if (!text && !stickerId && !audioDataUrl && !attachmentIds) return;
 
     setIsSending(true);
     setErrorMsg(null);
@@ -1488,11 +1637,13 @@ export const ChatWorkspaceView: React.FC<ChatWorkspaceViewProps> = ({
         stickerId,
         audioDataUrl,
         durationSec,
+        attachmentIds,
       });
       setMessages((prev) => (prev.some((m) => m.id === created.id) ? prev : [...prev, created]));
       if (!stickerId) {
         setDraftText('');
         setVoiceDraft(null);
+        clearPendingAttachments();
       }
       scrollToBottom();
     } catch (err) {
@@ -1504,12 +1655,14 @@ export const ChatWorkspaceView: React.FC<ChatWorkspaceViewProps> = ({
 
   const sendGroupMsg = async (opts: { text?: string; stickerId?: string }) => {
     if (!activeGroup || !activeGroup.canSend || !hasToken) return;
+    if (!opts.stickerId && isUploadingAttachments) return;
     const text = (opts.text || '').trim();
     const stickerId = opts.stickerId;
     const audioDataUrl = !stickerId ? voiceDraft?.dataUrl : undefined;
     const durationSec = !stickerId ? voiceDraft?.durationSec : undefined;
+    const attachmentIds = !stickerId && readyAttachmentIds.length > 0 ? readyAttachmentIds : undefined;
 
-    if (!text && !stickerId && !audioDataUrl) return;
+    if (!text && !stickerId && !audioDataUrl && !attachmentIds) return;
 
     setIsSending(true);
     setErrorMsg(null);
@@ -1519,6 +1672,7 @@ export const ChatWorkspaceView: React.FC<ChatWorkspaceViewProps> = ({
         stickerId,
         audioDataUrl,
         durationSec,
+        attachmentIds,
       });
       setGroupMessages((prev) =>
         prev.some((m) => m.id === created.id) ? prev : [...prev, created]
@@ -1526,6 +1680,7 @@ export const ChatWorkspaceView: React.FC<ChatWorkspaceViewProps> = ({
       if (!stickerId) {
         setDraftText('');
         setVoiceDraft(null);
+        clearPendingAttachments();
       }
       scrollToBottom();
     } catch (err) {
@@ -1707,6 +1862,12 @@ export const ChatWorkspaceView: React.FC<ChatWorkspaceViewProps> = ({
         </div>
       )}
 
+      <PendingAttachmentBar
+        items={pendingAttachments}
+        lang={lang}
+        onRemove={handleRemovePendingAttachment}
+      />
+
       {voiceDraft && (
         <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-xl p-2">
           <span className="text-[11px] font-bold text-emerald-900 shrink-0 tabular-nums">
@@ -1724,13 +1885,36 @@ export const ChatWorkspaceView: React.FC<ChatWorkspaceViewProps> = ({
         </div>
       )}
 
-      <form onSubmit={handleSubmitForm} className="flex items-center gap-2">
+      <form
+        onSubmit={handleSubmitForm}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDraggingFiles(true);
+        }}
+        onDragLeave={() => setIsDraggingFiles(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsDraggingFiles(false);
+          if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+            handleAttachFiles(e.dataTransfer.files);
+          }
+        }}
+        className={`flex items-center gap-2 rounded-2xl transition-colors ${
+          isDraggingFiles ? 'ring-2 ring-indigo-400 bg-indigo-50/50 p-1' : ''
+        }`}
+      >
+        <ChatAttachmentPicker
+          lang={lang}
+          disabled={isSending || !hasToken}
+          onFilesSelected={handleAttachFiles}
+        />
+
         <button
           type="button"
           onClick={startRecording}
           title={isRecording ? c.stopRecordingTitle : c.recordVoiceTitle}
           className={`inline-flex items-center justify-center gap-1.5 rounded-xl font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
-            isStudent ? 'min-w-[44px] h-11 px-3 text-xs' : 'w-10 h-10'
+            isStudent ? 'min-w-[44px] h-11 px-3 text-xs' : 'w-11 h-11'
           } ${
             isRecording
               ? 'bg-rose-600 hover:bg-rose-700 text-white'
@@ -1757,7 +1941,7 @@ export const ChatWorkspaceView: React.FC<ChatWorkspaceViewProps> = ({
             type="button"
             onClick={() => setShowStickers((prev) => !prev)}
             title={c.stickersToggle}
-            className={`inline-flex items-center justify-center w-10 h-10 rounded-xl border transition-colors cursor-pointer shrink-0 ${
+            className={`inline-flex items-center justify-center w-11 h-11 rounded-xl border transition-colors cursor-pointer shrink-0 ${
               showStickers
                 ? 'bg-amber-50 text-amber-700 border-amber-200'
                 : 'bg-slate-50 hover:bg-slate-100 text-slate-600 border-slate-200'
@@ -1773,23 +1957,30 @@ export const ChatWorkspaceView: React.FC<ChatWorkspaceViewProps> = ({
           onChange={(e) => setDraftText(e.target.value)}
           maxLength={1000}
           placeholder={isRecording ? `${c.recordingLabel}... ${recordSec}s` : placeholder}
-          className={`flex-1 px-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 ${
+          className={`flex-1 min-w-0 px-3.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 ${
             isEmeraldAccent ? 'focus:ring-emerald-400' : 'focus:ring-indigo-400'
-          } ${isStudent ? 'h-11 text-sm' : 'h-10 text-xs sm:text-sm'}`}
+          } h-11 text-sm`}
         />
 
         <button
           type="submit"
-          disabled={isSending || (!draftText.trim() && !voiceDraft)}
-          className={`inline-flex items-center justify-center gap-1.5 px-4 rounded-xl text-white font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap disabled:opacity-50 ${
-            isStudent ? 'h-11 text-xs sm:text-sm' : 'h-10 text-xs'
-          } ${
+          disabled={
+            isSending ||
+            isUploadingAttachments ||
+            (!draftText.trim() && !voiceDraft && readyAttachmentIds.length === 0)
+          }
+          data-testid="chat-send-btn"
+          className={`inline-flex items-center justify-center gap-1.5 px-4 rounded-xl text-white font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap disabled:opacity-50 h-11 text-xs sm:text-sm ${
             isEmeraldAccent
               ? 'bg-emerald-600 hover:bg-emerald-700'
               : 'bg-indigo-600 hover:bg-indigo-700'
           }`}
         >
-          {isSending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+          {isSending || isUploadingAttachments ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : (
+            <Send className="w-4 h-4" />
+          )}
           <span className="hidden sm:inline">{c.sendBtn}</span>
         </button>
       </form>
@@ -2848,6 +3039,17 @@ export const ChatWorkspaceView: React.FC<ChatWorkspaceViewProps> = ({
                                 </div>
                               )}
 
+                              {msg.attachments && msg.attachments.length > 0 && (
+                                <ChatMessageAttachments
+                                  attachments={msg.attachments}
+                                  isMine={isOwn}
+                                  lang={lang}
+                                  onOpenImage={(url, attachment) =>
+                                    setLightboxImage({ url, attachment })
+                                  }
+                                />
+                              )}
+
                               {msg.text && (
                                 <p
                                   className={`${
@@ -3108,6 +3310,17 @@ export const ChatWorkspaceView: React.FC<ChatWorkspaceViewProps> = ({
                               </div>
                             )}
 
+                            {msg.attachments && msg.attachments.length > 0 && (
+                              <ChatMessageAttachments
+                                attachments={msg.attachments}
+                                isMine={isOwn}
+                                lang={lang}
+                                onOpenImage={(url, attachment) =>
+                                  setLightboxImage({ url, attachment })
+                                }
+                              />
+                            )}
+
                             {msg.text && (
                               <p
                                 className={`${
@@ -3210,6 +3423,12 @@ export const ChatWorkspaceView: React.FC<ChatWorkspaceViewProps> = ({
         onClose={() => setShowManageDrawer(false)}
         onGroupUpdated={handleGroupUpdatedLocal}
         onGroupRemovedOrLeft={handleGroupRemovedOrLeft}
+      />
+
+      <ChatImageLightbox
+        image={lightboxImage}
+        lang={lang}
+        onClose={() => setLightboxImage(null)}
       />
     </div>
   );

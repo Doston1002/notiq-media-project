@@ -25,6 +25,8 @@ import type {
   StoredGroupChatMessageRecord,
 } from '../database/group-chat.schema.ts';
 import { realtimeHub } from '../realtime/realtime-hub.ts';
+import { ChatMediaService } from '../chat-media/chat-media.service.ts';
+import { buildAttachmentPreviewText } from '../chat-media/chat-attachment.util.ts';
 
 const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ALLOWED_AVATARS = new Set([
@@ -199,6 +201,9 @@ function isRoleAllowedInAudience(role: BackendUserRole, audience: GroupAudienceT
 function formatMessagePreview(msg: StoredGroupChatMessageRecord | null): string {
   if (!msg) return '';
   if (msg.text) return msg.text;
+  if (msg.attachments && msg.attachments.length > 0) {
+    return buildAttachmentPreviewText(msg.attachments);
+  }
   if (msg.stickerEmoji) return msg.stickerEmoji;
   if (msg.audioDataUrl) return `🎙️ ${msg.durationSec || 1}s`;
   return '';
@@ -206,7 +211,10 @@ function formatMessagePreview(msg: StoredGroupChatMessageRecord | null): string 
 
 @Injectable()
 export class GroupsService {
-  constructor(@Inject(DatabaseService) private readonly db: DatabaseService) {}
+  constructor(
+    @Inject(DatabaseService) private readonly db: DatabaseService,
+    @Inject(ChatMediaService) private readonly chatMediaService: ChatMediaService
+  ) {}
 
   private isGroupAdmin(actor: PublicUserRecord, group: StoredChatGroupRecord): boolean {
     return (
@@ -1009,7 +1017,15 @@ export class GroupsService {
     if (!this.isGroupMember(actor, group)) {
       throw new ForbiddenException('Siz ushbu guruh xabarlarini ko‘rish huquqiga ega emassiz');
     }
-    return this.db.listGroupMessages(group.id, 150);
+    const messages = await this.db.listGroupMessages(group.id, 150);
+    return messages.map((m) =>
+      m.attachments && m.attachments.length > 0
+        ? {
+            ...m,
+            attachments: this.chatMediaService.decorateSummariesForViewer(m.attachments, actor.id),
+          }
+        : m
+    );
   }
 
   async markGroupRead(
@@ -1036,6 +1052,7 @@ export class GroupsService {
       stickerId?: unknown;
       audioDataUrl?: unknown;
       durationSec?: unknown;
+      attachmentIds?: unknown;
     }
   ): Promise<StoredGroupChatMessageRecord> {
     const group = await this.db.findChatGroupById(groupId);
@@ -1070,8 +1087,14 @@ export class GroupsService {
         ? Math.max(1, Math.min(120, Math.round(input.durationSec)))
         : undefined;
 
-    if (!text && !stickerId && !audioDataUrl) {
-      throw new BadRequestException('Xabar matni, stiker yoki ovozli xabar kiriting');
+    const attachments = await this.chatMediaService.resolveAttachmentsForMessage(
+      actor,
+      { scope: 'group', groupId: group.id },
+      input?.attachmentIds
+    );
+
+    if (!text && !stickerId && !audioDataUrl && attachments.length === 0) {
+      throw new BadRequestException('Xabar matni, rasm, video, fayl, stiker yoki ovozli xabar kiriting');
     }
 
     const nowIso = new Date().toISOString();
@@ -1087,6 +1110,7 @@ export class GroupsService {
       stickerEmoji,
       audioDataUrl: audioDataUrl || undefined,
       durationSec,
+      ...(attachments.length > 0 ? { attachments } : {}),
       createdAt: nowIso,
     };
 
@@ -1103,6 +1127,14 @@ export class GroupsService {
       message: saved,
     });
 
-    return saved;
+    return saved.attachments && saved.attachments.length > 0
+      ? {
+          ...saved,
+          attachments: this.chatMediaService.decorateSummariesForViewer(
+            saved.attachments,
+            actor.id
+          ),
+        }
+      : saved;
   }
 }
